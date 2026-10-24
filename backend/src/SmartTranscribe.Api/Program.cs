@@ -5,6 +5,7 @@ using SmartTranscribe.Api;
 using SmartTranscribe.Api.Audio;
 using SmartTranscribe.Api.Azure;
 using SmartTranscribe.Api.Health;
+using SmartTranscribe.Api.Jobs;
 using SmartTranscribe.Api.Options;
 using SmartTranscribe.Api.Transcripts;
 
@@ -34,6 +35,9 @@ builder.Services.AddTransient<ITranscriptionClient>(sp =>
     sp.GetRequiredService<IOptions<AzureSpeechOptions>>().Value.UseFake
         ? sp.GetRequiredService<FakeTranscriptionClient>()
         : sp.GetRequiredService<AzureTranscriptionClient>());
+builder.Services.AddSingleton<TranscriptionQueue>();
+builder.Services.AddScoped<TranscriptionPipeline>();
+builder.Services.AddHostedService<TranscriptionWorker>();
 
 var app = builder.Build();
 
