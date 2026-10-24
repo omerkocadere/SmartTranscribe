@@ -182,6 +182,39 @@ public sealed class TranscriptEndpointsTests(ApiFactory factory) : IClassFixture
     }
 
     [Fact]
+    public async Task Export_sets_utf8_filename()
+    {
+        var id = await ReadyJob("Ünal Bey görüşme.m4a");
+        var resp = await client.GetAsync($"/api/transcripts/{id}/export?format=txt", Ct);
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Contains("filename*=UTF-8''%C3%9Cnal%20Bey%20g%C3%B6r%C3%BC%C5%9Fme.txt", resp.Content.Headers.ContentDisposition!.ToString());
+        var bytes = await resp.Content.ReadAsByteArrayAsync(Ct);
+        Assert.Equal([0xEF, 0xBB, 0xBF], bytes[..3]);
+    }
+
+    [Fact]
+    public async Task Export_docx_has_word_content_type()
+    {
+        var id = await ReadyJob();
+        var resp = await client.GetAsync($"/api/transcripts/{id}/export?format=docx", Ct);
+        Assert.Equal("application/vnd.openxmlformats-officedocument.wordprocessingml.document", resp.Content.Headers.ContentType!.MediaType);
+    }
+
+    [Fact]
+    public async Task Export_unknown_format_returns_400()
+    {
+        var id = await ReadyJob();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/transcripts/{id}/export?format=pdf", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Export_not_ready_returns_409()
+    {
+        var id = await SeedMeta(JobStatus.Transcribing);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync($"/api/transcripts/{id}/export?format=txt", Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Delete_while_processing_returns_409()
     {
         var id = await SeedMeta(JobStatus.Transcribing);

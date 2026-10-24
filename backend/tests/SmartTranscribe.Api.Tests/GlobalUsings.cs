@@ -6,3 +6,4 @@ global using SmartTranscribe.Api.Audio;
 global using SmartTranscribe.Api.Options;
 global using SmartTranscribe.Api.Transcripts;
 global using SmartTranscribe.Api.Azure;
+global using SmartTranscribe.Api.Export;

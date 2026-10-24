@@ -1,3 +1,5 @@
+using System.Text;
+using SmartTranscribe.Api.Export;
 using SmartTranscribe.Api.Jobs;
 
 namespace SmartTranscribe.Api.Transcripts;
@@ -61,7 +63,28 @@ public static class TranscriptEndpoints
         group.MapPost("/{id:guid}/retry", RetryAsync);
         group.MapDelete("/{id:guid}", DeleteAsync);
         group.MapGet("/{id:guid}/audio", GetAudioAsync);
+        group.MapGet("/{id:guid}/export", ExportAsync);
         return app;
+    }
+
+    private static async Task<IResult> ExportAsync(Guid id, string? format, TranscriptStore store, CancellationToken ct)
+    {
+        if (await store.GetMetaAsync(id, ct) is not { } meta) return NotFound();
+        if (meta.Status != JobStatus.Ready || await store.GetDocumentAsync(id, ct) is not { } document)
+            return Problem(StatusCodes.Status409Conflict, "Döküm henüz hazır değil.");
+
+        // UTF-8 with BOM so Windows Notepad shows Turkish characters correctly.
+        var utf8Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+        return format?.ToLowerInvariant() switch
+        {
+            "txt" => Results.File(utf8Bom.GetPreamble().Concat(utf8Bom.GetBytes(TranscriptExporters.ToTxt(document))).ToArray(),
+                "text/plain; charset=utf-8", $"{meta.Name}.txt"),
+            "srt" => Results.File(utf8Bom.GetPreamble().Concat(utf8Bom.GetBytes(TranscriptExporters.ToSrt(document))).ToArray(),
+                "application/x-subrip; charset=utf-8", $"{meta.Name}.srt"),
+            "docx" => Results.File(TranscriptExporters.ToDocx(meta, document),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"{meta.Name}.docx"),
+            _ => Problem(StatusCodes.Status400BadRequest, "Desteklenmeyen format. txt, srt veya docx kullanın."),
+        };
     }
 
     private static async Task<IResult> UploadAsync(HttpRequest request, TranscriptStore store, TranscriptionQueue queue, CancellationToken ct)
