@@ -1,7 +1,7 @@
 # SmartTranscribe — Tasarım Dokümanı
 
 Tarih: 2026-10-25
-Durum: Kullanıcı onayı bekliyor
+Durum: Onaylandı (2026-10-25)
 
 ## 1. Amaç ve neden
 
@@ -94,6 +94,10 @@ Bunlar kullanıcıya gösterilecek; itiraz ederse değişir.
    - **"Kişi ayrımı olmadan tekrar dene".**
 
    Otomatik tekrar veya başka sağlayıcı yok. Geçici hatalarda (429, 5xx ama diarization dışı) en fazla 2 kez üstel bekleme ile tekrar denenir.
+
+   **Hatanın nasıl anlaşıldığı:**
+   - **Açık hata:** Azure hata kodu döndürür. 503 + `diarization_unavailable`, veya kişi ayrımı açıkken 408 → "kişi ayrımı hatası" sınıfı. Diğer 429/5xx → "geçici hata". Kalan 4xx → "kalıcı hata". Sınıflandırma birim testleriyle kapsanır.
+   - **Sessiz hata uyarısı:** Kişi ayrımı açıkken cevapta **tek bir konuşmacı** varsa iş başarılı sayılır, ama döküm ekranında sarı bir uyarı çıkar: "Kayıtta tek konuşmacı bulundu; birden fazla kişi konuştuysa kişi ayrımı başarısız olmuş olabilir." Uyarının yanında aynı iki tekrar butonu bulunur. Daha ince sezgisel tespitler (yanlış atanmış cümle vb.) yanlış alarm üreteceği için yapılmaz. Kullanıcı ses oynatıcı ve blok konuşmacı seçicisiyle elle düzeltir.
 
    **Uygulama planının ilk adımı bir doğrulama testi:** Kullanıcının Azure anahtarı girildikten sonra bu dokümandaki `definition` JSON'u, örnek kayıt (`Eli 3.m4a`, 5.5 dk) ve mümkünse 30 dakikadan uzun gerçek bir kayıtla canlı API'ye gönderilir. `speaker` alanının geldiği ve Türkçe sonucun makul olduğu görülür. Uzun kayıtta kişi ayrımı tutarlı şekilde başarısız olursa varsayılan davranış "≥ 30 dakika ise baştan 30 dakikalık parçalarla gönder" olarak değiştirilir; kod bu kararı tek bir ayarla (`Transcription:DiarizationChunkMinutes`, boşsa parçalama yok) değiştirilebilir tutar.
 6. **İş akışı:** Yükleme → iş kaydı oluşur → tek işçili arka plan kuyruğu (`Channel<T>` + `BackgroundService`) sırayla işler. Durumlar: `Kuyrukta → Dönüştürülüyor → Yazıya dökülüyor → Hazır / Başarısız`. Frontend durumu 2 saniyede bir sorgular (polling); SignalR/SSE yok, gerek yok.
