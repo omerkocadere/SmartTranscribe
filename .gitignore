@@ -33,3 +33,4 @@ Thumbs.db
 .superpowers/
 frontend/src/environments/license.local.ts
 TestResults/
+.playwright-mcp/
