@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "angular-cli": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "frontend/node_modules/@angular/cli/bin/ng.js",
+        "mcp"
+      ],
+      "env": {},
+      "timeout": 120000
+    }
+  }
+}
