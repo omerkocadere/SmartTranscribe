@@ -42,6 +42,7 @@ builder.Services.AddHostedService<TranscriptionWorker>();
 var app = builder.Build();
 
 app.MapHealthEndpoints();
+app.MapTranscriptEndpoints();
 
 app.Run();
 
