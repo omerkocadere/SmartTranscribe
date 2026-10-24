@@ -1,6 +1,9 @@
 using DotNetEnv;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
 using SmartTranscribe.Api;
+using SmartTranscribe.Api.Audio;
+using SmartTranscribe.Api.Azure;
 using SmartTranscribe.Api.Health;
 using SmartTranscribe.Api.Options;
 
@@ -18,6 +21,15 @@ builder.Services.ConfigureHttpJsonOptions(o => AppJson.Configure(o.SerializerOpt
 builder.Services.Configure<AzureSpeechOptions>(builder.Configuration.GetSection(AzureSpeechOptions.Section));
 builder.Services.Configure<TranscriptionOptions>(builder.Configuration.GetSection(TranscriptionOptions.Section));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.Section));
+
+builder.Services.AddSingleton<IAudioTools, AudioTools>();
+builder.Services.AddHttpClient<AzureTranscriptionClient>((sp, http) =>
+    http.Timeout = TimeSpan.FromMinutes(sp.GetRequiredService<IOptions<AzureSpeechOptions>>().Value.TimeoutMinutes));
+builder.Services.AddSingleton<FakeTranscriptionClient>();
+builder.Services.AddTransient<ITranscriptionClient>(sp =>
+    sp.GetRequiredService<IOptions<AzureSpeechOptions>>().Value.UseFake
+        ? sp.GetRequiredService<FakeTranscriptionClient>()
+        : sp.GetRequiredService<AzureTranscriptionClient>());
 
 var app = builder.Build();
 
