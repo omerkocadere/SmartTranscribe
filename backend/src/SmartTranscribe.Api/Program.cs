@@ -6,6 +6,7 @@ using SmartTranscribe.Api.Audio;
 using SmartTranscribe.Api.Azure;
 using SmartTranscribe.Api.Health;
 using SmartTranscribe.Api.Options;
+using SmartTranscribe.Api.Transcripts;
 
 // Load .env if present (nearest one walking up from the working directory).
 // NoClobber() keeps real environment variables ahead of .env values.
@@ -22,6 +23,9 @@ builder.Services.Configure<AzureSpeechOptions>(builder.Configuration.GetSection(
 builder.Services.Configure<TranscriptionOptions>(builder.Configuration.GetSection(TranscriptionOptions.Section));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.Section));
 
+builder.Services.AddSingleton(sp => new TranscriptStore(
+    sp.GetRequiredService<IOptions<StorageOptions>>().Value.ResolveRoot(sp.GetRequiredService<IHostEnvironment>()),
+    sp.GetRequiredService<ILogger<TranscriptStore>>()));
 builder.Services.AddSingleton<IAudioTools, AudioTools>();
 builder.Services.AddHttpClient<AzureTranscriptionClient>((sp, http) =>
     http.Timeout = TimeSpan.FromMinutes(sp.GetRequiredService<IOptions<AzureSpeechOptions>>().Value.TimeoutMinutes));
