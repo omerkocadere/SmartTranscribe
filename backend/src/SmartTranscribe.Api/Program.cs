@@ -1,7 +1,12 @@
+using DotNetEnv;
 using Microsoft.AspNetCore.Http.Features;
 using SmartTranscribe.Api;
 using SmartTranscribe.Api.Health;
 using SmartTranscribe.Api.Options;
+
+// Load .env if present (nearest one walking up from the working directory).
+// NoClobber() keeps real environment variables ahead of .env values.
+Env.TraversePath().NoClobber().Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
