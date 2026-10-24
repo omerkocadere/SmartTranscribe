@@ -1,0 +1,24 @@
+/*
+ * Declared before the imports so `primeicons` is the weakest layer and Tailwind utilities
+ * (hidden, leading-*, …) still win on `.pi` elements.
+ */
+@layer primeicons;
+
+@import 'tailwindcss';
+@import 'tailwindcss-primeui';
+@import 'primeicons/primeicons.css' layer(primeicons);
+
+/* Class-based dark mode, matching PrimeNG's darkModeSelector: '.dark' (always on). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--p-surface-950);
+  color: var(--p-text-color);
+  -webkit-font-smoothing: antialiased;
+}
