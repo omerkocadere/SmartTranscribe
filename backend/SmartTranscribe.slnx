@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SmartTranscribe.Api/SmartTranscribe.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SmartTranscribe.Api.Tests/SmartTranscribe.Api.Tests.csproj" />
+  </Folder>
+</Solution>
