@@ -108,7 +108,7 @@ public sealed class TranscriptionPipelineTests : IDisposable
         var m = (await store.GetMetaAsync(id, Ct))!;
         Assert.Equal(JobStatus.Ready, m.Status);
         Assert.Equal((3, 3), (m.PartsTotal, m.PartsDone));
-        Assert.Equal("fixed30", m.ChunkPlanSignature);
+        Assert.StartsWith("fixed30", m.ChunkPlanSignature);
         Assert.Equal([TimeSpan.Zero, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(60)], fakeAudio.Extracted.Select(e => e.Start));
         Assert.Empty(Directory.GetFiles(store.FolderOf(id), "part-*"));
         Assert.Contains((await store.GetDocumentAsync(id, Ct))!.Warnings, w => w.Code == "splitIntoParts");
@@ -130,12 +130,45 @@ public sealed class TranscriptionPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Shutdown_during_conversion_keeps_upload_so_recovery_can_finish()
+    {
+        var id = await CreateJob();
+        using var shutdown = new CancellationTokenSource();
+        fakeAudio.OnConvert = () =>
+        {
+            shutdown.Cancel();
+            throw new OperationCanceledException(shutdown.Token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.RunAsync(id, shutdown.Token));
+        Assert.Single(Directory.GetFiles(store.FolderOf(id), "upload*"));
+
+        fakeAudio.OnConvert = null;
+        await pipeline.RunAsync(id, Ct);
+        Assert.Equal(JobStatus.Ready, (await store.GetMetaAsync(id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Retry_without_diarization_calls_azure_again_instead_of_reusing_diarized_result()
+    {
+        var id = await CreateJob();
+        await pipeline.RunAsync(id, Ct);
+        var meta = (await store.GetMetaAsync(id, Ct))!;
+        await store.SaveMetaAsync(meta with { Settings = meta.Settings with { Diarization = false }, Status = JobStatus.Queued }, Ct);
+
+        fakeClient.Reset();
+        await pipeline.RunAsync(id, Ct);
+
+        Assert.Equal(1, fakeClient.Calls);
+    }
+
+    [Fact]
     public async Task Changing_plan_discards_old_raw_parts()
     {
         fakeAudio.Duration = TimeSpan.FromMinutes(65);
         var id = await CreateJob();
         await pipeline.RunAsync(id, Ct);
-        Assert.Equal("single", (await store.GetMetaAsync(id, Ct))!.ChunkPlanSignature);
+        Assert.StartsWith("single", (await store.GetMetaAsync(id, Ct))!.ChunkPlanSignature);
 
         var meta = (await store.GetMetaAsync(id, Ct))!;
         await store.SaveMetaAsync(meta with { Settings = meta.Settings with { ChunkMinutes = 30 }, Status = JobStatus.Queued }, Ct);
@@ -144,6 +177,6 @@ public sealed class TranscriptionPipelineTests : IDisposable
 
         var m = (await store.GetMetaAsync(id, Ct))!;
         Assert.Equal(3, fakeClient.Calls);
-        Assert.Equal("fixed30", m.ChunkPlanSignature);
+        Assert.StartsWith("fixed30", m.ChunkPlanSignature);
     }
 }

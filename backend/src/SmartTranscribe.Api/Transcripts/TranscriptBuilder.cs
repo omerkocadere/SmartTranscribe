@@ -15,6 +15,7 @@ public static class TranscriptBuilder
         var multiPart = parts.Count > 1;
         var speakers = new Dictionary<string, string>();
         var phrases = new List<(long Start, long End, string Key, string Text)>();
+        var mostSpeakersInAPart = 0;
 
         foreach (var part in parts)
         {
@@ -35,6 +36,7 @@ public static class TranscriptBuilder
                 var start = part.OffsetMs + phrase.OffsetMilliseconds;
                 phrases.Add((start, start + phrase.DurationMilliseconds, key, text));
             }
+            mostSpeakersInAPart = Math.Max(mostSpeakersInAPart, numbers.Count);
         }
 
         var blocks = new List<TranscriptBlock>();
@@ -49,7 +51,8 @@ public static class TranscriptBuilder
         var warnings = new List<TranscriptWarning>();
         if (blocks.Count == 0)
             warnings.Add(new("noSpeech", "Kayıtta konuşma bulunamadı."));
-        else if (diarization && speakers.Count == 1)
+        // Every part hearing a single voice is the clearest sign diarization silently failed.
+        else if (diarization && mostSpeakersInAPart == 1)
             warnings.Add(new("singleSpeaker", "Kayıtta tek konuşmacı bulundu; birden fazla kişi konuştuysa kişi ayrımı başarısız olmuş olabilir."));
         if (multiPart)
             warnings.Add(new("splitIntoParts", $"Kayıt {parts.Count} parçaya bölündü; parçalar arasında konuşmacı numaraları eşleşmeyebilir."));

@@ -68,7 +68,7 @@ public sealed class TranscriptStore(string root, ILogger<TranscriptStore>? logge
                 if (await ReadJsonAsync<TranscriptMeta>(Path.Combine(folder, MetaFile), ct) is { } meta)
                     metas.Add(meta);
             }
-            catch (JsonException ex)
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
                 log.LogWarning(ex, "Skipping unreadable transcript folder {Folder}", folder);
             }
@@ -87,7 +87,7 @@ public sealed class TranscriptStore(string root, ILogger<TranscriptStore>? logge
     public async Task<string?> ReadRawPartAsync(Guid id, int partIndex, CancellationToken ct)
     {
         var path = RawPartPath(id, partIndex);
-        return File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
+        return await WithFileRetryAsync(async () => File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null, ct);
     }
 
     public void DeleteRawParts(Guid id)
@@ -108,12 +108,13 @@ public sealed class TranscriptStore(string root, ILogger<TranscriptStore>? logge
 
     private string RawPartPath(Guid id, int partIndex) => Path.Combine(FolderOf(id), $"azure-raw-p{partIndex}.json");
 
-    private static async Task<T?> ReadJsonAsync<T>(string path, CancellationToken ct) where T : class
-    {
-        if (!File.Exists(path)) return null;
-        await using var stream = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<T>(stream, AppJson.Options, ct);
-    }
+    private static Task<T?> ReadJsonAsync<T>(string path, CancellationToken ct) where T : class =>
+        WithFileRetryAsync(async () =>
+        {
+            if (!File.Exists(path)) return null;
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return await JsonSerializer.DeserializeAsync<T>(stream, AppJson.Options, ct);
+        }, ct);
 
     private static Task WriteJsonAsync<T>(string path, T value, CancellationToken ct) =>
         WriteTextAsync(path, JsonSerializer.Serialize(value, AppJson.Options), ct);
@@ -123,6 +124,30 @@ public sealed class TranscriptStore(string root, ILogger<TranscriptStore>? logge
     {
         var tmp = path + ".tmp";
         await File.WriteAllTextAsync(tmp, text, ct);
-        File.Move(tmp, path, overwrite: true);
+        await WithFileRetryAsync(() =>
+        {
+            File.Move(tmp, path, overwrite: true);
+            return Task.FromResult(true);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Windows refuses to replace a file while anyone has it open, and the UI polls these files every
+    /// two seconds (antivirus and the indexer open them too), so a brief lock is retried rather than failing the job.
+    /// </summary>
+    private static async Task<T> WithFileRetryAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        const int attempts = 8;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await action();
+            }
+            catch (Exception ex) when (attempt < attempts && ex is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(25 * attempt, ct);
+            }
+        }
     }
 }

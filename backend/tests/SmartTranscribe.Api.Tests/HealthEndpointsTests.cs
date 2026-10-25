@@ -15,6 +15,17 @@ public class HealthEndpointsTests(WebApplicationFactory<Program> factory) : ICla
     }
 
     [Fact]
+    public async Task Requests_for_a_foreign_host_name_are_rejected()
+    {
+        // Blocks DNS-rebinding pages from reading private recordings through the local API.
+        var client = factory.CreateClient();
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
+        request.Headers.Host = "evil.example";
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Health_reports_configured_when_fake_enabled()
     {
         var client = factory.WithWebHostBuilder(b => b.UseSetting("Azure:Speech:UseFake", "true")).CreateClient();

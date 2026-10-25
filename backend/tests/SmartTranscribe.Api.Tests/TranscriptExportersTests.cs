@@ -44,6 +44,13 @@ public class TranscriptExportersTests
             TranscriptExporters.ToSrt(Doc));
 
     [Fact]
+    public void Srt_flattens_line_breaks_so_cues_stay_valid()
+    {
+        var doc = Doc with { Blocks = [new("b00001", 0, 1000, "S1", "Bir\r\n\r\niki\nüç")] };
+        Assert.Equal("1\r\n00:00:00,000 --> 00:00:01,000\r\nÜnal Bey: Bir iki üç\r\n", TranscriptExporters.ToSrt(doc));
+    }
+
+    [Fact]
     public void Docx_contains_title_info_bold_speaker_and_text()
     {
         using var ms = new MemoryStream(TranscriptExporters.ToDocx(Meta, Doc));

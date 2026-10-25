@@ -64,6 +64,14 @@ public class TranscriptBuilderTests
     }
 
     [Fact]
+    public void Multi_part_where_every_part_found_one_speaker_warns()
+    {
+        var doc = TranscriptBuilder.Build([Part(1, 0, P(0, 1000, "Bir.", 0)), Part(2, 1_800_000, P(0, 1000, "İki.", 0))], true);
+        Assert.Contains(doc.Warnings, w => w.Code == "singleSpeaker");
+        Assert.Contains(doc.Warnings, w => w.Code == "splitIntoParts");
+    }
+
+    [Fact]
     public void Zero_phrases_yields_empty_blocks_and_noSpeech_warning()
     {
         var doc = TranscriptBuilder.Build([Part(1, 0)], true);

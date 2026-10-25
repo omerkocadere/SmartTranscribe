@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
@@ -6,7 +7,7 @@ using SmartTranscribe.Api.Transcripts;
 
 namespace SmartTranscribe.Api.Export;
 
-public static class TranscriptExporters
+public static partial class TranscriptExporters
 {
     private const string NewLine = "\r\n";
 
@@ -28,7 +29,7 @@ public static class TranscriptExporters
         {
             var block = d.Blocks[i];
             if (i > 0) sb.Append(NewLine);
-            sb.Append($"{i + 1}{NewLine}{TimeFormat.Srt(block.StartMs)} --> {TimeFormat.Srt(block.EndMs)}{NewLine}{NameOf(d, block)}: {block.Text}{NewLine}");
+            sb.Append($"{i + 1}{NewLine}{TimeFormat.Srt(block.StartMs)} --> {TimeFormat.Srt(block.EndMs)}{NewLine}{NameOf(d, block)}: {OneLine(block.Text)}{NewLine}");
         }
         return sb.ToString();
     }
@@ -65,6 +66,12 @@ public static class TranscriptExporters
         }
         return ms.ToArray();
     }
+
+    // A blank line ends an SRT cue, so a block's own line breaks must not reach the file.
+    private static string OneLine(string text) => LineBreaks().Replace(text.Trim(), " ");
+
+    [GeneratedRegex(@"\s*[\r\n]+\s*")]
+    private static partial Regex LineBreaks();
 
     private static string NameOf(TranscriptDocument d, TranscriptBlock block) =>
         d.Speakers.TryGetValue(block.SpeakerKey, out var name) ? name : block.SpeakerKey;

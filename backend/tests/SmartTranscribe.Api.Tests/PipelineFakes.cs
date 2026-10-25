@@ -5,6 +5,7 @@ public sealed class FakeAudioTools : IAudioTools
 {
     public TimeSpan Duration { get; set; } = TimeSpan.FromMinutes(6);
     public bool ThrowOnProbe { get; set; }
+    public Action? OnConvert { get; set; }
     public List<(TimeSpan Start, TimeSpan Length)> Extracted { get; } = [];
 
     public Task<TimeSpan> ProbeDurationAsync(string path, CancellationToken ct) =>
@@ -12,6 +13,7 @@ public sealed class FakeAudioTools : IAudioTools
 
     public async Task<ConvertedAudio> ConvertForTranscriptionAsync(string inputPath, string outputDirectory, CancellationToken ct)
     {
+        OnConvert?.Invoke();
         var path = Path.Combine(outputDirectory, "audio.flac");
         await File.WriteAllBytesAsync(path, [1, 2, 3], ct);
         return new ConvertedAudio(path, "flac", 3);

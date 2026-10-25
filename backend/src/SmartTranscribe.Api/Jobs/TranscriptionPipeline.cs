@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Options;
 using SmartTranscribe.Api.Audio;
 using SmartTranscribe.Api.Azure;
@@ -80,15 +82,14 @@ public sealed class TranscriptionPipeline(
         catch (AudioProcessingException ex)
         {
             logger.LogWarning(ex, "Could not convert upload for {Id}", meta.Id);
+            File.Delete(uploadPath);
             await FailAsync(meta with { UploadFileName = null }, FailureKind.Conversion, FailureMessages.For(FailureKind.Conversion), ct);
             return null;
         }
-        finally
-        {
-            File.Delete(uploadPath);
-        }
+        // Not in a finally: a shutdown mid-conversion must keep the upload so recovery can convert it again.
 
         await store.SaveMetaAsync(meta, ct);
+        File.Delete(uploadPath);
         return meta;
     }
 
@@ -97,8 +98,10 @@ public sealed class TranscriptionPipeline(
         var audioPath = Path.Combine(store.FolderOf(meta.Id), meta.AudioFileName!);
         var plan = ChunkPlanner.Plan(TimeSpan.FromSeconds(meta.DurationSeconds ?? 0), meta.Settings, transcriptionOptions.Value);
 
-        // Stored parts are only reusable when they were cut the same way.
-        if (meta.ChunkPlanSignature != plan.Signature)
+        // Stored parts are only reusable when they were cut the same way and requested with the same settings;
+        // otherwise "retry without diarization" would quietly return the old diarized result.
+        var signature = $"{plan.Signature}|{Fingerprint(meta.Settings)}";
+        if (meta.ChunkPlanSignature != signature)
             store.DeleteRawParts(meta.Id);
 
         var cached = new Dictionary<int, string>();
@@ -111,7 +114,7 @@ public sealed class TranscriptionPipeline(
             Status = JobStatus.Transcribing,
             FailureKind = null,
             ErrorMessage = null,
-            ChunkPlanSignature = plan.Signature,
+            ChunkPlanSignature = signature,
             PartsTotal = plan.Chunks.Count,
             PartsDone = cached.Count,
         };
@@ -154,6 +157,12 @@ public sealed class TranscriptionPipeline(
         {
             File.Delete(partPath);
         }
+    }
+
+    private static string Fingerprint(TranscriptionSettings s)
+    {
+        var phrases = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', s.Phrases))))[..8];
+        return $"d{(s.Diarization ? 1 : 0)}-{s.Style}-{phrases}";
     }
 
     private async Task<TranscriptMeta> CurrentAsync(Guid id, TranscriptMeta fallback, CancellationToken ct) =>

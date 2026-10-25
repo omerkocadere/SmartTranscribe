@@ -80,6 +80,21 @@ public sealed class TranscriptStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_succeeds_while_a_reader_briefly_holds_the_file()
+    {
+        var m = await store.CreateAsync("a.m4a", Stream.Null, settings, Ct);
+        var metaPath = Path.Combine(store.FolderOf(m.Id), "meta.json");
+        var reader = new FileStream(metaPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        var save = store.SaveMetaAsync(m with { Status = JobStatus.Ready }, Ct);
+        await Task.Delay(60, Ct);
+        await reader.DisposeAsync();
+        await save;
+
+        Assert.Equal(JobStatus.Ready, (await store.GetMetaAsync(m.Id, Ct))!.Status);
+    }
+
+    [Fact]
     public async Task Delete_removes_folder()
     {
         var id = (await store.CreateAsync("a.m4a", Stream.Null, settings, Ct)).Id;
