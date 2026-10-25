@@ -1,12 +1,13 @@
 import { DatePipe } from '@angular/common';
-import { Component, effect, inject, input, OnInit, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, input, OnInit, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ExportFormat } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { formatClock } from '@core/format/time';
 import { Message } from 'primeng/message';
 import { AudioBar } from './audio-bar';
-import { BlockItem } from './block-item';
+import { BlockItem, SpeakerOption } from './block-item';
+import { SpeakerPanel } from './speaker-panel';
 import { speakerColor } from './speaker-colors';
 import { StatusPanel } from './status-panel';
 import { TranscriptState } from './transcript-state';
@@ -15,11 +16,12 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
 
 @Component({
   selector: 'app-transcript-page',
-  imports: [RouterLink, DatePipe, Message, AudioBar, BlockItem, StatusPanel],
+  imports: [RouterLink, DatePipe, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel],
   providers: [TranscriptState],
   host: {
     '(window:wheel)': 'lastManualScroll = now()',
     '(window:touchmove)': 'lastManualScroll = now()',
+    '(window:beforeunload)': 'warnUnsaved($event)',
   },
   template: `
     <a routerLink="/" class="mb-6 inline-flex items-center gap-2 text-sm text-surface-400 no-underline hover:text-primary">
@@ -48,6 +50,15 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
         </div>
 
         @if (d.status === 'ready') {
+          <div class="flex items-center gap-4">
+          <span class="flex items-center gap-1.5 text-xs" aria-live="polite" [class]="saveClass()">
+            @switch (state.saveState()) {
+              @case ('pending') { <i class="pi pi-circle-fill text-[0.4rem]" aria-hidden="true"></i> Değişiklik var }
+              @case ('saving') { <i class="pi pi-spin pi-spinner text-xs" aria-hidden="true"></i> Kaydediliyor… }
+              @case ('saved') { <i class="pi pi-check text-xs" aria-hidden="true"></i> Kaydedildi }
+              @case ('error') { <i class="pi pi-exclamation-circle text-xs" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
+            }
+          </span>
           <nav aria-label="Dışa aktar" class="flex items-center gap-1 rounded-xl border border-surface-800 bg-surface-900/60 p-1">
             <span class="px-2 text-xs text-surface-500">İndir</span>
             @for (f of formats; track f.value) {
@@ -58,6 +69,7 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
               >{{ f.label }}</a>
             }
           </nav>
+          </div>
         }
       </header>
 
@@ -80,18 +92,32 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
           <app-audio-bar class="sticky top-3 z-10 mb-6" [src]="d.audioUrl" (timeChange)="state.setCurrentTime($event)" />
         }
 
+        @if (state.saveState() === 'conflict') {
+          <p-message severity="warn" styleClass="mb-4">Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.</p-message>
+        }
+
         @if (state.blocks().length) {
-          <article aria-label="Döküm metni" class="flex flex-col gap-1">
-            @for (block of state.blocks(); track block.id) {
-              <app-block-item
-                [block]="block"
-                [name]="state.nameOf(block.speakerKey)"
-                [color]="colorOf(block.speakerKey)"
-                [active]="block.id === state.activeBlockId()"
-                (seek)="audioBar()?.seek($event)"
-              />
-            }
-          </article>
+          <div class="grid gap-8 lg:grid-cols-[1fr_17rem]">
+            <article aria-label="Döküm metni" class="flex min-w-0 flex-col gap-1">
+              @for (block of state.blocks(); track block.id) {
+                <app-block-item
+                  [block]="block"
+                  [name]="state.nameOf(block.speakerKey)"
+                  [color]="colorOf(block.speakerKey)"
+                  [active]="block.id === state.activeBlockId()"
+                  [editable]="state.editable()"
+                  [speakers]="speakerOptions()"
+                  (seek)="audioBar()?.seek($event)"
+                  (textChange)="state.setBlockText(block.id, $event)"
+                  (speakerChange)="state.setBlockSpeaker(block.id, $event)"
+                />
+              }
+            </article>
+            <aside class="lg:sticky lg:top-24 lg:self-start">
+              <app-speaker-panel />
+              <p class="mt-3 px-1 text-xs text-surface-500">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
+            </aside>
+          </div>
         } @else {
           <p class="rounded-2xl border border-surface-800 p-8 text-center text-surface-400">Kayıtta konuşma bulunamadı.</p>
         }
@@ -130,8 +156,20 @@ export class TranscriptPage implements OnInit {
     this.state.connect(this.id());
   }
 
+  protected readonly speakerOptions = computed<SpeakerOption[]>(() =>
+    Object.entries(this.state.speakers()).map(([key, name]) => ({ key, name })),
+  );
+
+  protected readonly saveClass = computed(() =>
+    this.state.saveState() === 'error' ? 'text-red-300' : this.state.saveState() === 'saved' ? 'text-emerald-300' : 'text-surface-400',
+  );
+
   protected now(): number {
     return Date.now();
+  }
+
+  protected warnUnsaved(event: BeforeUnloadEvent): void {
+    if (this.state.hasUnsavedChanges()) event.preventDefault();
   }
 
   protected clock(ms: number): string {

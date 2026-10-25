@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { isInProgress, RetryMode, TranscriptBlock, TranscriptDetail } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
@@ -5,6 +6,10 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { lastValueFrom } from 'rxjs';
 
 const POLL_MS = 2000;
+const SAVE_DEBOUNCE_MS = 800;
+const SAVE_RETRY_MS = 5000;
+
+export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict';
 
 /** State of one transcript screen; provided by TranscriptPage so each visit starts fresh. */
 @Injectable()
@@ -33,8 +38,93 @@ export class TranscriptState {
     return [...new Set(this.blocks().map(b => speakers[b.speakerKey] ?? b.speakerKey))];
   });
 
+  readonly saveState = signal<SaveState>('idle');
+  readonly editable = computed(() => this.detail()?.status === 'ready' && this.saveState() !== 'conflict');
+
+  private saveHandle: ReturnType<typeof setTimeout> | undefined;
+  private saving = false;
+  private readonly dirtyBlocks = new Set<string>();
+  private speakersDirty = false;
+
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.pollHandle));
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.pollHandle);
+      clearTimeout(this.saveHandle);
+    });
+  }
+
+  hasUnsavedChanges(): boolean {
+    return ['pending', 'saving', 'error'].includes(this.saveState());
+  }
+
+  /** @returns false when the name is blank; the previous name stays. */
+  renameSpeaker(key: string, name: string): boolean {
+    const trimmed = name.trim();
+    if (!trimmed || !this.editable()) return false;
+    if (this.speakers()[key] === trimmed) return true;
+    this.speakers.update(s => ({ ...s, [key]: trimmed }));
+    this.speakersDirty = true;
+    this.scheduleSave();
+    return true;
+  }
+
+  setBlockText(blockId: string, text: string): void {
+    this.updateBlock(blockId, b => (b.text === text ? b : { ...b, text }));
+  }
+
+  setBlockSpeaker(blockId: string, speakerKey: string): void {
+    this.updateBlock(blockId, b => (b.speakerKey === speakerKey ? b : { ...b, speakerKey }));
+  }
+
+  private updateBlock(blockId: string, change: (b: TranscriptBlock) => TranscriptBlock): void {
+    if (!this.editable()) return;
+    const before = this.blocks().find(b => b.id === blockId);
+    if (!before || change(before) === before) return;
+    this.blocks.update(blocks => blocks.map(b => (b.id === blockId ? change(b) : b)));
+    this.dirtyBlocks.add(blockId);
+    this.scheduleSave();
+  }
+
+  private scheduleSave(delay = SAVE_DEBOUNCE_MS): void {
+    this.saveState.set(this.saveState() === 'error' ? 'error' : 'pending');
+    clearTimeout(this.saveHandle);
+    this.saveHandle = setTimeout(() => void this.flush(), delay);
+  }
+
+  private async flush(): Promise<void> {
+    // One save at a time; edits made meanwhile go out with the next one.
+    if (this.saving) return this.scheduleSave();
+    if (!this.dirtyBlocks.size && !this.speakersDirty) return;
+
+    const ids = [...this.dirtyBlocks];
+    this.dirtyBlocks.clear();
+    this.speakersDirty = false;
+    const body = {
+      speakers: this.speakers(),
+      blocks: this.blocks()
+        .filter(b => ids.includes(b.id))
+        .map(({ id, speakerKey, text }) => ({ id, speakerKey, text })),
+    };
+
+    this.saving = true;
+    this.saveState.set('saving');
+    try {
+      await lastValueFrom(this.api.updateDocument(this.id, body), { defaultValue: undefined });
+      this.saveState.set(this.dirtyBlocks.size || this.speakersDirty ? 'pending' : 'saved');
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 409) {
+        this.saveState.set('conflict');
+        void this.refresh();
+      } else {
+        ids.forEach(id => this.dirtyBlocks.add(id));
+        this.speakersDirty = true;
+        this.saveState.set('error');
+        clearTimeout(this.saveHandle);
+        this.saveHandle = setTimeout(() => void this.flush(), SAVE_RETRY_MS);
+      }
+    } finally {
+      this.saving = false;
+    }
   }
 
   connect(id: string): void {
@@ -47,6 +137,8 @@ export class TranscriptState {
     this.detail.set(detail);
     this.blocks.set(detail.document?.blocks ?? []);
     this.speakers.set(detail.document?.speakers ?? {});
+    // A fresh transcript replaces whatever the conflicted edits were aimed at.
+    if (detail.status === 'ready' && this.saveState() === 'conflict') this.saveState.set('idle');
   }
 
   setCurrentTime(ms: number): void {
