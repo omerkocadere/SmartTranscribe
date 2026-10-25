@@ -96,11 +96,11 @@ export class AudioBar {
     this.timeChange.emit(ms);
   }
 
-  /** Space plays/pauses unless the user is typing. */
+  /** Space plays/pauses unless focus is on something Space already operates (typing, buttons, links). */
   protected onKey(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
-    const typing = target?.closest('input, textarea, select, [contenteditable="true"]');
-    if (event.code === 'Space' && !typing) {
+    const interactive = target?.closest?.('input, textarea, select, button, a, [role="button"], [contenteditable="true"]');
+    if (event.code === 'Space' && !interactive) {
       event.preventDefault();
       this.toggle();
     }

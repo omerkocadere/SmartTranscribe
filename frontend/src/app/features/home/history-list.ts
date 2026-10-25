@@ -21,6 +21,7 @@ const SEVERITY: Record<JobStatus, TagSeverity> = {
 };
 
 const POLL_MS = 2000;
+const ERROR_RETRY_MS = 5000;
 
 @Component({
   selector: 'app-history-list',
@@ -94,8 +95,10 @@ export class HistoryList {
   constructor() {
     // Keep refreshing only while something is still being processed.
     effect(onCleanup => {
-      if (!this.items().some(t => isInProgress(t.status))) return;
-      const handle = setTimeout(() => this.list.reload(), POLL_MS);
+      // Also retry after an error, e.g. while the backend restarts.
+      const failed = !!this.list.error();
+      if (!failed && !this.items().some(t => isInProgress(t.status))) return;
+      const handle = setTimeout(() => this.list.reload(), failed ? ERROR_RETRY_MS : POLL_MS);
       onCleanup(() => clearTimeout(handle));
     });
   }

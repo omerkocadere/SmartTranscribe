@@ -41,6 +41,20 @@ describe('HistoryList', () => {
     http.expectNone('/api/transcripts');
   });
 
+  it('retries the list after a failed request', async () => {
+    vi.useFakeTimers();
+    TestBed.createComponent(HistoryList);
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/transcripts').flush(null, { status: 500, statusText: 'Server Error' });
+    TestBed.tick();
+
+    await vi.advanceTimersByTimeAsync(5000);
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/transcripts').flush([]);
+  });
+
   it('shows empty state text when list is empty', async () => {
     const fixture = TestBed.createComponent(HistoryList);
     TestBed.tick();

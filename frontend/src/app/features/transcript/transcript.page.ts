@@ -66,12 +66,19 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
                 class="rounded-lg px-3 py-1.5 text-sm font-medium text-surface-200 no-underline hover:bg-surface-800 hover:text-primary"
                 [href]="exportUrl(f.value)"
                 download
+                (click)="exportLatest($event, f.value)"
               >{{ f.label }}</a>
             }
           </nav>
           </div>
         }
       </header>
+
+      @if (state.connectionLost()) {
+        <p class="mb-4 flex items-center gap-2 text-sm text-amber-200" role="status">
+          <i class="pi pi-wifi text-xs" aria-hidden="true"></i> Sunucuya ulaşılamıyor, tekrar deneniyor…
+        </p>
+      }
 
       <app-status-panel [detail]="d" (retry)="state.retry($event)" class="mb-6" />
 
@@ -166,6 +173,14 @@ export class TranscriptPage implements OnInit {
 
   protected now(): number {
     return Date.now();
+  }
+
+  /** Exports read the server copy, so edits still waiting for autosave are saved first. */
+  protected async exportLatest(event: MouseEvent, format: ExportFormat): Promise<void> {
+    if (!this.state.hasUnsavedChanges()) return;
+    event.preventDefault();
+    await this.state.flushNow();
+    window.location.href = this.exportUrl(format);
   }
 
   protected warnUnsaved(event: BeforeUnloadEvent): void {

@@ -6,6 +6,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { lastValueFrom } from 'rxjs';
 
 const POLL_MS = 2000;
+const POLL_BACKOFF_MS = [2000, 5000, 10000];
 const SAVE_DEBOUNCE_MS = 800;
 const SAVE_RETRY_MS = 5000;
 
@@ -46,15 +47,27 @@ export class TranscriptState {
   private readonly dirtyBlocks = new Set<string>();
   private speakersDirty = false;
 
+  /** The last poll failed while the job was still running; polling continues with backoff. */
+  readonly connectionLost = signal(false);
+  private failedPolls = 0;
+
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.pollHandle);
       clearTimeout(this.saveHandle);
+      // Leaving the page must not drop edits still waiting for the debounce; the request outlives the page.
+      if (this.dirtyBlocks.size || this.speakersDirty) void this.flush();
     });
   }
 
   hasUnsavedChanges(): boolean {
     return ['pending', 'saving', 'error'].includes(this.saveState());
+  }
+
+  /** Saves pending edits now, e.g. before an export so the file has the latest text. */
+  flushNow(): Promise<void> {
+    clearTimeout(this.saveHandle);
+    return this.flush();
   }
 
   /** @returns false when the name is blank; the previous name stays. */
@@ -114,6 +127,7 @@ export class TranscriptState {
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 409) {
         this.saveState.set('conflict');
+        this.messages.add({ severity: 'warn', summary: 'Kaydedilmedi', detail: 'Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.' });
         void this.refresh();
       } else {
         ids.forEach(id => this.dirtyBlocks.add(id));
@@ -154,10 +168,20 @@ export class TranscriptState {
     try {
       const detail = await lastValueFrom(this.api.get(this.id));
       this.loadError.set(false);
+      this.connectionLost.set(false);
+      this.failedPolls = 0;
       this.load(detail);
       if (isInProgress(detail.status)) this.pollHandle = setTimeout(() => void this.refresh(), POLL_MS);
     } catch {
-      this.loadError.set(true);
+      const last = this.detail();
+      if (last && isInProgress(last.status)) {
+        // The backend may be restarting; the job resumes there, so keep asking instead of freezing the page.
+        this.connectionLost.set(true);
+        const delay = POLL_BACKOFF_MS[Math.min(this.failedPolls++, POLL_BACKOFF_MS.length - 1)];
+        this.pollHandle = setTimeout(() => void this.refresh(), delay);
+      } else {
+        this.loadError.set(true);
+      }
     }
   }
 
