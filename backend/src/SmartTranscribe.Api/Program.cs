@@ -9,9 +9,10 @@ using SmartTranscribe.Api.Jobs;
 using SmartTranscribe.Api.Options;
 using SmartTranscribe.Api.Transcripts;
 
-// Load .env if present (nearest one walking up from the working directory).
+// Load the project's .env (found by walking up from the app's own folder, so the launch folder does not matter).
 // NoClobber() keeps real environment variables ahead of .env values.
-Env.TraversePath().NoClobber().Load();
+if (EnvFile.Find(AppContext.BaseDirectory) is { } envFile)
+    Env.NoClobber().Load(envFile);
 
 var builder = WebApplication.CreateBuilder(args);
 
