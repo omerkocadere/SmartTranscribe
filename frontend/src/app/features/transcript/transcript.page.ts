@@ -84,7 +84,7 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
 
       @if (d.status === 'ready' && d.document) {
         @for (w of d.document.warnings; track w.code) {
-          <p-message [severity]="w.code === 'singleSpeaker' ? 'warn' : 'info'" styleClass="mb-4">
+          <p-message [severity]="w.code === 'singleSpeaker' ? 'warn' : 'info'" class="mb-4">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <span>{{ w.message }}</span>
               @if (w.code === 'singleSpeaker') {
@@ -100,7 +100,7 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
         }
 
         @if (state.saveState() === 'conflict') {
-          <p-message severity="warn" styleClass="mb-4">Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.</p-message>
+          <p-message severity="warn" class="mb-4">Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.</p-message>
         }
 
         @if (state.blocks().length) {
