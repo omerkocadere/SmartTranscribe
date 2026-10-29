@@ -31,16 +31,21 @@ Döküm işini Microsoft'un **MAI-Transcribe-2** modeli (Azure Speech) yapar; uy
 ## PrimeNG lisansı
 
 PrimeNG 22 lisans anahtarı ister. `frontend/src/environments/license.local.example.ts` dosyasını
-`license.local.ts` olarak kopyalayıp anahtarı yaz. (`start.ps1` dosya yoksa kopyalar.)
+`license.local.ts` olarak kopyalayıp anahtarı yaz. (`SmartTranscibe.ps1` dosya yoksa kopyalar.)
 
 ## Çalıştırma
 
+PowerShell 7 ve Windows Terminal gerekir.
+
 ```powershell
-./start.ps1          # gerçek Azure ile
-./start.ps1 -Fake    # Azure'a gitmeden, sahte dökümle dene
+pwsh ./SmartTranscibe.ps1                # menü
+pwsh ./SmartTranscibe.ps1 -Mode Azure    # menüsüz: gerçek Azure ile
+pwsh ./SmartTranscibe.ps1 -Mode Fake     # menüsüz: Azure'a gitmeden, sahte dökümle dene
 ```
 
-İki pencere açılır (backend ve arayüz) ve tarayıcıda http://localhost:4310 açılır. Kapatmak için iki pencereyi kapat.
+Menüde **1** gerçek Azure ile, **2** sahte dökümle açar, **3** açık kalan backend/arayüzü bulup kapatır.
+Backend ve arayüz ayrı sekmelerde açılır; hazır olunca tarayıcıda http://localhost:4310 açılır.
+Menüde **S** durumu gösterir, **K** açılan sekmeleri kapatır.
 
 ## Maliyet
 

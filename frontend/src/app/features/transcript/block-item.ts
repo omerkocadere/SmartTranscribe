@@ -1,6 +1,8 @@
-import { Component, ElementRef, input, output, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
 import { TranscriptBlock } from '@core/api/models';
 import { formatClock } from '@core/format/time';
+import { Button } from 'primeng/button';
+import { Textarea } from 'primeng/textarea';
 
 export interface SpeakerOption {
   key: string;
@@ -9,6 +11,7 @@ export interface SpeakerOption {
 
 @Component({
   selector: 'app-block-item',
+  imports: [Button, Textarea],
   host: {
     class: 'group block rounded-xl border-l-2 px-4 py-3 transition-colors',
     '[class.border-primary]': 'active()',
@@ -43,17 +46,32 @@ export interface SpeakerOption {
         }
 
         @if (editing()) {
-          <textarea
-            #editor
-            class="block w-full resize-none rounded-lg border border-primary/50 bg-surface-950 px-2 py-1 leading-relaxed text-surface-100 outline-none"
-            [value]="block().text"
-            [attr.aria-label]="clock() + ' bloğunun metni'"
-            (input)="autosize($any($event.target))"
-            (blur)="apply($any($event.target).value)"
-            (keydown.escape)="cancel()"
-          ></textarea>
+          <div (keydown.escape)="cancel()">
+            <textarea
+              #editor
+              pTextarea
+              rows="1"
+              [autoResize]="true"
+              [fluid]="true"
+              [value]="block().text"
+              [attr.aria-label]="clock() + ' bloğunun metni'"
+            ></textarea>
+            <div class="mt-1 flex justify-end gap-1">
+              <p-button icon="pi pi-check" [rounded]="true" size="small" ariaLabel="Değişikliği onayla" (onClick)="confirm()" />
+              <p-button
+                icon="pi pi-times"
+                [text]="true"
+                [rounded]="true"
+                size="small"
+                severity="secondary"
+                ariaLabel="Düzenlemeyi iptal et"
+                (onClick)="cancel()"
+              />
+            </div>
+          </div>
         } @else {
           <p
+            #text
             class="m-0 rounded leading-relaxed whitespace-pre-wrap text-surface-100"
             [class.cursor-text]="editable()"
             [class.hover:bg-surface-800/40]="editable()"
@@ -82,7 +100,8 @@ export class BlockItem {
 
   protected readonly editing = signal(false);
   private readonly editor = viewChild<ElementRef<HTMLTextAreaElement>>('editor');
-  private cancelled = false;
+  private readonly text = viewChild<ElementRef<HTMLElement>>('text');
+  private readonly injector = inject(Injector);
 
   protected clock(): string {
     return formatClock(this.block().startMs);
@@ -90,30 +109,31 @@ export class BlockItem {
 
   protected startEdit(): void {
     if (!this.editable() || this.editing()) return;
-    this.cancelled = false;
     this.editing.set(true);
-    // Focus once the textarea exists.
-    queueMicrotask(() => {
-      const el = this.editor()?.nativeElement;
-      if (!el) return;
-      this.autosize(el);
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-    });
+    // The textarea is only in the DOM after the next render; a microtask runs before it.
+    afterNextRender(
+      () => {
+        const el = this.editor()?.nativeElement;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      },
+      { injector: this.injector },
+    );
   }
 
-  protected apply(value: string): void {
-    if (!this.cancelled && value !== this.block().text) this.textChange.emit(value);
-    this.editing.set(false);
+  protected confirm(): void {
+    this.finish(true);
   }
 
   protected cancel(): void {
-    this.cancelled = true;
-    this.editing.set(false);
+    this.finish(false);
   }
 
-  protected autosize(el: HTMLTextAreaElement): void {
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+  private finish(commit: boolean): void {
+    const value = this.editor()?.nativeElement.value ?? this.block().text;
+    this.editing.set(false);
+    if (commit && value !== this.block().text) this.textChange.emit(value);
+    afterNextRender(() => this.text()?.nativeElement.focus(), { injector: this.injector });
   }
 }
