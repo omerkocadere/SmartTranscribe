@@ -9,15 +9,6 @@
       ],
       "env": {},
       "timeout": 120000
-    },
-    "primeng": {
-      "type": "stdio",
-      "command": "npx",
-      "args": [
-        "-y",
-        "@primeng/mcp@22.1.1"
-      ],
-      "env": {}
     }
   }
 }
