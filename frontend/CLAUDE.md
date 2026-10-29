@@ -7,6 +7,7 @@ You are an expert in TypeScript, Angular, and scalable web application developme
   - Native elements are allowed only when PrimeNG has no equivalent; say why in a one-line comment.
 - Before building a control, check the PrimeNG docs: the PrimeNG MCP (`primeng@primeui` plugin, enabled in `.claude/settings.json`) when it is loaded, otherwise https://primeng.org.
 - Style PrimeNG components with `class` (PrimeNG 22 has no `styleClass` input) and the existing Tailwind/`tailwindcss-primeui` tokens; don't fight the theme with custom CSS.
+- Typography: never use `text-xs` (or any font size smaller than `text-sm`) anywhere in the app. The smallest text is `text-sm` (0.875rem). PrimeNG `size="small"` controls are fine. Tiny glyph sizes for icons (dots, check marks) are not fonts and may stay.
 
 ## TypeScript Best Practices
 
