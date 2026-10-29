@@ -174,10 +174,12 @@ describe('applyQuery', () => {
 });
 
 describe('isFiltered', () => {
+  const filtered = (overrides: Partial<ListQuery>) => isFiltered(query(overrides), CATALOG);
+
   it('is false for the empty query and for a sort change alone', () => {
-    expect(isFiltered(EMPTY_QUERY)).toBe(false);
-    expect(isFiltered(query({ sort: 'isim' }))).toBe(false);
-    expect(isFiltered(query({ q: '  ' }))).toBe(false);
+    expect(isFiltered(EMPTY_QUERY, CATALOG)).toBe(false);
+    expect(filtered({ sort: 'isim' })).toBe(false);
+    expect(filtered({ q: '  ' })).toBe(false);
   });
 
   it.each<[string, Partial<ListQuery>]>([
@@ -187,7 +189,16 @@ describe('isFiltered', () => {
     ['untagged', { untagged: true }],
     ['search text', { q: 'x' }],
   ])('is true for %s', (_name, overrides) => {
-    expect(isFiltered(query(overrides))).toBe(true);
+    expect(filtered(overrides)).toBe(true);
+  });
+
+  it('is false when the only selected colors and tags were deleted from the catalog', () => {
+    expect(filtered({ colors: ['gone'], tags: ['gone'] })).toBe(false);
+  });
+
+  it('is true when a known id sits next to a deleted one', () => {
+    expect(filtered({ colors: ['gone', 'onemli'] })).toBe(true);
+    expect(filtered({ tags: ['gone', 'unal'] })).toBe(true);
   });
 });
 

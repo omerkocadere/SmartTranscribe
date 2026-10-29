@@ -1,38 +1,28 @@
-import { DatePipe } from '@angular/common';
-import { Component, effect, inject } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
-import { isInProgress, JobStatus, STATUS_LABELS, TranscriptSummary } from '@core/api/models';
+import { Component, computed, effect, inject } from '@angular/core';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { isInProgress, TranscriptSummary } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
-import { formatClock } from '@core/format/time';
+import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { Button } from 'primeng/button';
-import { Tag } from 'primeng/tag';
 import { lastValueFrom } from 'rxjs';
-
-type TagSeverity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
-
-const SEVERITY: Record<JobStatus, TagSeverity> = {
-  queued: 'secondary',
-  converting: 'info',
-  transcribing: 'info',
-  ready: 'success',
-  failed: 'danger',
-};
+import { FilterBar } from './filter-bar';
+import { HistoryRow } from './history-row';
+import { applyQuery, EMPTY_QUERY, isFiltered, ListQuery, parseQuery, toQueryParams } from './list-query';
 
 const POLL_MS = 2000;
 const ERROR_RETRY_MS = 5000;
 
 @Component({
   selector: 'app-history-list',
-  imports: [RouterLink, DatePipe, Tag, Button],
+  imports: [FilterBar, HistoryRow],
   host: { class: 'block' },
   template: `
     <section aria-labelledby="history-title">
       <div class="mb-4 flex items-baseline justify-between">
         <h2 id="history-title" class="font-display text-3xl text-surface-0">Geçmiş dökümler</h2>
-        @if (items().length) {
-          <span class="font-mono text-xs text-surface-500">{{ items().length }} kayıt</span>
+        @if (items().length && !filtered()) {
+          <span class="font-mono text-xs text-surface-400">{{ items().length }} kayıt</span>
         }
       </div>
 
@@ -43,39 +33,26 @@ const ERROR_RETRY_MS = 5000;
       } @else if (!items().length) {
         <p class="rounded-2xl border border-surface-800 px-6 py-10 text-center text-surface-400">Henüz döküm yok. İlk kaydını yukarı bırak.</p>
       } @else {
-        <ul class="divide-y divide-surface-800 overflow-hidden rounded-2xl border border-surface-800 bg-surface-900/40">
-          @for (item of items(); track item.id) {
-            <li class="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-surface-800/40">
-              <a [routerLink]="['/t', item.id]" class="flex min-w-0 flex-1 items-center gap-4 no-underline">
-                <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-800 text-surface-300 group-hover:text-primary">
-                  <i class="pi pi-file" aria-hidden="true"></i>
-                </span>
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate font-medium text-surface-0">{{ item.name }}</span>
-                  <span class="block font-mono text-xs text-surface-500">
-                    {{ item.createdAt | date: 'dd.MM.yyyy HH:mm' }}
-                    @if (item.durationSeconds !== null) {
-                      · {{ clock(item.durationSeconds) }}
-                    }
-                    @if (item.estimatedCostUsd !== null) {
-                      · ~\${{ item.estimatedCostUsd.toFixed(4) }}
-                    }
-                  </span>
-                </span>
-                <p-tag [value]="statusText(item)" [severity]="severity[item.status]" [rounded]="true" />
-              </a>
-              <p-button
-                icon="pi pi-trash"
-                severity="secondary"
-                [text]="true"
-                [rounded]="true"
-                [disabled]="inProgress(item)"
-                [ariaLabel]="item.name + ' dökümünü sil'"
-                (onClick)="confirmDelete(item)"
-              />
-            </li>
+        <app-filter-bar [query]="query()" (queryChange)="setQuery($event)" [items]="items()" />
+
+        @if (!shown().length) {
+          <div class="rounded-2xl border border-surface-800 px-6 py-10 text-center">
+            <p class="text-surface-400">Bu filtreyle kayıt yok</p>
+            <button type="button" class="mt-3 rounded text-sm text-primary underline underline-offset-4" (click)="clearFilters()">Filtreleri temizle</button>
+          </div>
+        } @else {
+          @if (filtered()) {
+            <p class="mb-2 flex flex-wrap items-baseline gap-x-3 font-mono text-xs text-surface-400">
+              <span aria-live="polite">{{ items().length }} kayıttan {{ shown().length }} tanesi gösteriliyor</span>
+              <button type="button" class="rounded text-primary underline underline-offset-4" (click)="clearFilters()">Filtreleri temizle</button>
+            </p>
           }
-        </ul>
+          <ul class="divide-y divide-surface-800 overflow-hidden rounded-2xl border border-surface-800 bg-surface-900/40">
+            @for (item of shown(); track item.id) {
+              <li app-history-row [item]="item" (remove)="confirmDelete(item)"></li>
+            }
+          </ul>
+        }
       }
     </section>
   `,
@@ -84,15 +61,23 @@ export class HistoryList {
   private readonly api = inject(TranscriptsApi);
   private readonly confirm = inject(ConfirmationService);
   private readonly messages = inject(MessageService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly catalogStore = inject(OrganizerCatalogStore);
+  private readonly params = toSignal(this.route.queryParamMap, { requireSync: true });
 
   protected readonly list = rxResource({ stream: () => this.api.list() });
-  protected readonly severity = SEVERITY;
+  protected readonly items = computed<TranscriptSummary[]>(() => (this.list.hasValue() ? this.list.value() : []));
 
-  protected items(): TranscriptSummary[] {
-    return this.list.hasValue() ? this.list.value() : [];
-  }
+  /** Filter, search and sort come from the URL, so a reload or a shared link shows the same list. */
+  protected readonly query = computed(() => parseQuery(this.params()));
+  protected readonly shown = computed(() => applyQuery(this.items(), this.query(), this.catalogStore.catalog()));
+  protected readonly filtered = computed(() => isFiltered(this.query(), this.catalogStore.catalog()));
 
   constructor() {
+    // The list still works without colors and tags, so a failed load is not an error here; the catalog is empty until it succeeds.
+    this.catalogStore.load().catch(() => undefined);
+
     // Keep refreshing only while something is still being processed.
     effect(onCleanup => {
       // Also retry after an error, e.g. while the backend restarts.
@@ -103,17 +88,14 @@ export class HistoryList {
     });
   }
 
-  protected clock(seconds: number): string {
-    return formatClock(seconds * 1000);
+  protected setQuery(query: ListQuery): void {
+    // replaceUrl: typing in the search box must not fill the browser history.
+    void this.router.navigate([], { relativeTo: this.route, queryParams: toQueryParams(query), replaceUrl: true });
   }
 
-  protected inProgress(item: TranscriptSummary): boolean {
-    return isInProgress(item.status);
-  }
-
-  protected statusText(item: TranscriptSummary): string {
-    const label = STATUS_LABELS[item.status];
-    return item.status === 'transcribing' && item.partsTotal > 1 ? `${label} ${item.partsDone}/${item.partsTotal}` : label;
+  /** Clears filters and search; the chosen sort stays. */
+  protected clearFilters(): void {
+    this.setQuery({ ...EMPTY_QUERY, sort: this.query().sort });
   }
 
   protected confirmDelete(item: TranscriptSummary): void {

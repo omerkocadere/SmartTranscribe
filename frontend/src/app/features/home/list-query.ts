@@ -54,8 +54,11 @@ export function toQueryParams(q: ListQuery): Params {
   };
 }
 
-export function isFiltered(q: ListQuery): boolean {
-  return q.colors.length > 0 || q.noColor || q.tags.length > 0 || q.untagged || q.q.trim() !== '';
+/** Whether the query narrows the list. Like `applyQuery`, it ignores selected colors and tags that were deleted from the catalog. */
+export function isFiltered(q: ListQuery, catalog: OrganizerCatalog): boolean {
+  const knownColor = catalog.colors.some((c) => q.colors.includes(c.id));
+  const knownTag = catalog.tags.some((t) => q.tags.includes(t.id));
+  return knownColor || q.noColor || knownTag || q.untagged || q.q.trim() !== '';
 }
 
 const createdMs = (item: TranscriptSummary) => Date.parse(item.createdAt);
