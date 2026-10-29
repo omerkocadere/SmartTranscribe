@@ -4,7 +4,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { OrganizerCatalog } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
-import { tolerateJsdomStyleErrors } from '../../testing/jsdom-style';
+import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { ColorMenu } from './color-menu';
 
 const CATALOG: OrganizerCatalog = {
@@ -29,7 +29,7 @@ class Host {
 }
 
 describe('ColorMenu', () => {
-  tolerateJsdomStyleErrors();
+  supportOverlaysInJsdom();
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   });

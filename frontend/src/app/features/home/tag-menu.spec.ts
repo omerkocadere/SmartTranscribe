@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { summary } from '../../testing/fixtures';
-import { tolerateJsdomStyleErrors } from '../../testing/jsdom-style';
+import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { TagMenu } from './tag-menu';
 
 const CATALOG: OrganizerCatalog = {
@@ -30,7 +30,7 @@ class Host {
 }
 
 describe('TagMenu', () => {
-  tolerateJsdomStyleErrors();
+  supportOverlaysInJsdom();
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   });
