@@ -131,7 +131,7 @@ interface ColorOption {
               (keydown.escape)="closeNote(false, $event)"
               [attr.aria-describedby]="remaining() < counterFrom ? 'org-note-left' : null"
             ></textarea>
-            <div class="flex w-full items-center justify-between gap-2">
+            <div data-note-actions class="flex w-full items-center justify-between gap-2">
               <span id="org-note-left" class="text-xs text-surface-400">
                 @if (remaining() < counterFrom) {
                   {{ remaining() }} karakter kaldı
@@ -141,12 +141,12 @@ interface ColorOption {
             </div>
           } @else if (draft.value().note) {
             <span class="text-xs text-surface-400">Not</span>
-            <div class="flex w-full items-start justify-between gap-2">
-              <p data-note-text class="min-w-0 flex-1 text-sm break-words whitespace-pre-line text-surface-100">{{ draft.value().note }}</p>
-              <p-button class="shrink-0" type="button" icon="pi pi-pencil" label="Düzenle" ariaLabel="Notu düzenle" size="small" text (onClick)="openNote()" />
+            <p data-note-text class="w-full text-sm break-words whitespace-pre-line text-surface-100">{{ draft.value().note }}</p>
+            <div data-note-actions class="flex w-full justify-end">
+              <p-button type="button" icon="pi pi-pencil" label="Düzenle" ariaLabel="Notu düzenle" size="small" text (onClick)="openNote()" />
             </div>
           } @else {
-            <div class="flex w-full justify-end">
+            <div data-note-actions class="flex w-full justify-end">
               <p-button type="button" label="+ Not ekle" size="small" text (onClick)="openNote()" />
             </div>
           }

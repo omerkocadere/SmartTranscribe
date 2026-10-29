@@ -110,6 +110,7 @@ describe('OrganizePanel', () => {
 
     expect(note()).toBeNull();
     expect(addNote()).toBeDefined();
+    expect(addNote()!.closest('[data-note-actions]')!.classList).toContain('justify-end');
 
     addNote()!.click();
     fixture.detectChanges();
@@ -129,6 +130,11 @@ describe('OrganizePanel', () => {
     expect(noteText()!.classList).toContain('whitespace-pre-line');
     expect(button('Düzenle')!.getAttribute('aria-label')).toBe('Notu düzenle');
     expect(addNote()).toBeUndefined();
+    // On its own line under the text, pushed to the right.
+    const row = button('Düzenle')!.closest<HTMLElement>('[data-note-actions]')!;
+    expect(row.classList).toContain('justify-end');
+    expect(row.contains(noteText())).toBe(false);
+    expect(noteText()!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('"Düzenle" opens a focused field with the note, and typing saves it as before', async () => {
