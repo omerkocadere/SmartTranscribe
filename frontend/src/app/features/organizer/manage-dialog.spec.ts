@@ -452,6 +452,57 @@ describe('ManageDialog', { timeout: 30_000 }, () => {
       });
     });
 
+    describe('the counts while the recordings load', () => {
+      /** Opens the dialog but leaves the recordings request unanswered. */
+      async function openPending() {
+        const fixture = TestBed.createComponent(Host);
+        fixture.detectChanges();
+        const load = TestBed.inject(OrganizerCatalogStore).load();
+        http.expectOne('/api/organizer').flush(CATALOG);
+        await load;
+        fixture.componentInstance.open.set(true);
+        fixture.detectChanges();
+        const request = http.expectOne('/api/transcripts');
+        await settle(fixture);
+        const cell = (label: string) => document.body.querySelector<HTMLElement>(`[data-row="${label}"]`)!.querySelectorAll('td')[1];
+        return { fixture, request, cell };
+      }
+
+      it('shows a skeleton in each tag row where the count will be, then the counts', async () => {
+        const { fixture, request, cell } = await openPending();
+
+        for (const tag of ['Zeynep', 'İş', 'Ali']) {
+          expect(cell(tag).querySelector('p-skeleton')).not.toBeNull();
+          expect(cell(tag).textContent).not.toContain('kayıtta');
+        }
+        expect(cell('Ali').querySelector('p-skeleton')!.getAttribute('aria-hidden')).toBe('true');
+
+        request.flush([summary('ready', { tagIds: ['ali'] })]);
+        await settle(fixture);
+
+        expect(document.body.querySelector('[data-row="Ali"] p-skeleton')).toBeNull();
+        expect(cell('Ali').textContent).toContain('1 kayıtta');
+        expect(cell('Zeynep').textContent).toContain('0 kayıtta');
+      });
+
+      it('takes the skeleton away, and shows no count, when the recordings cannot be fetched', async () => {
+        const { fixture, request, cell } = await openPending();
+        expect(cell('Ali').querySelector('p-skeleton')).not.toBeNull();
+
+        request.flush(null, { status: 500, statusText: 'Server Error' });
+        await settle(fixture);
+
+        expect(document.body.querySelector('[data-row="Ali"] p-skeleton')).toBeNull();
+        expect(cell('Ali').textContent!.trim()).toBe('');
+      });
+
+      it('does not shimmer the skeleton when the system asks for less motion', async () => {
+        vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {} }));
+        const { cell } = await openPending();
+        expect(cell('Ali').querySelector('p-skeleton')!.classList).toContain('p-skeleton-animation-none');
+      });
+    });
+
     it('says the list could not be refreshed when the change was saved but the reload failed', async () => {
       const { fixture, row, nameField } = await open();
       const field = nameField('Ali');

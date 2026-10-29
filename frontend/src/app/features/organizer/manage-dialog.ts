@@ -4,11 +4,13 @@ import { ColorTone, OrganizerColor, OrganizerTag, TranscriptSummary } from '@cor
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
+import { ReducedMotion } from '@core/ui/reduced-motion';
 import { ConfirmationService } from 'primeng/api';
 import { Button } from 'primeng/button';
 import { Dialog } from 'primeng/dialog';
 import { InputText } from 'primeng/inputtext';
 import { SelectButton } from 'primeng/selectbutton';
+import { Skeleton } from 'primeng/skeleton';
 import { TableModule } from 'primeng/table';
 import { lastValueFrom } from 'rxjs';
 
@@ -59,7 +61,7 @@ function freeName(base: string, taken: string[]): string {
  */
 @Component({
   selector: 'app-manage-dialog',
-  imports: [FormsModule, Dialog, Button, InputText, SelectButton, TableModule],
+  imports: [FormsModule, Dialog, Button, InputText, SelectButton, Skeleton, TableModule],
   template: `
     <p-dialog
       header="Renkleri ve etiketleri yönet"
@@ -203,7 +205,9 @@ function freeName(base: string, taken: string[]): string {
                     }
                   </td>
                   <td class="align-top text-sm whitespace-nowrap text-surface-400">
-                    @if (row.uses !== null) {
+                    @if (usageLoading()) {
+                      <p-skeleton width="4.5rem" height="1rem" [animation]="animation()" />
+                    } @else if (row.uses !== null) {
                       {{ row.uses }} kayıtta
                     }
                   </td>
@@ -260,6 +264,9 @@ export class ManageDialog {
   private readonly pendingTones = signal<Record<string, ColorTone>>({});
   /** All recordings, fetched when the dialog opens, for the counts. Null while unknown. */
   private readonly usage = signal<TranscriptSummary[] | null>(null);
+  /** The recordings are on their way: the counts show a skeleton. A failed fetch ends it with no counts. */
+  protected readonly usageLoading = signal(false);
+  protected readonly animation = inject(ReducedMotion).skeletonAnimation;
   /** Structure changes (create, delete, reorder) being saved right now: a second click meanwhile does nothing. */
   private readonly busy = new Set<string>();
   /** The changes to one row (name, tone) run one after the other, so none is lost and each sees what the one before saved. */
@@ -302,10 +309,13 @@ export class ManageDialog {
   private async loadUsage(): Promise<void> {
     this.usage.set(null);
     this.errors.set({});
+    this.usageLoading.set(true);
     try {
       this.usage.set(await lastValueFrom(this.api.list()));
     } catch {
       // The dialog works without the counts; the delete question just does not name a number.
+    } finally {
+      this.usageLoading.set(false);
     }
   }
 

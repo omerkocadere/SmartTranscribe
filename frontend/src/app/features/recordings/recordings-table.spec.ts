@@ -1212,6 +1212,48 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         expect(rowNames()).toEqual(['Ünal Bey 01', 'Toplantı']);
       });
 
+      it('shows the delete button of the row as busy while the request is on its way, and takes the row away at once when it is through', async () => {
+        const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+        const { rows, rowNames, settle, harness } = await open('/');
+        const trash = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('button[aria-label$="dökümünü sil"]')!;
+        rows()[2].querySelector<HTMLButtonElement>('button[aria-label="Telefon dökümünü sil"]')!.click();
+        expect(trash(rows()[2]).querySelector('.p-button-loading-icon')).toBeNull();
+
+        const done = confirm.mock.calls[0][0].accept!() as unknown as Promise<void>;
+        harness.fixture.detectChanges();
+        expect(trash(rows()[2]).querySelector('.p-button-loading-icon')).not.toBeNull();
+        expect(trash(rows()[2]).disabled).toBe(true);
+        // Only that one.
+        expect(trash(rows()[0]).querySelector('.p-button-loading-icon')).toBeNull();
+
+        http.expectOne('/api/transcripts/3').flush(null);
+        await done;
+        harness.fixture.detectChanges();
+        // Gone before the list is fetched again.
+        expect(rowNames()).toEqual(['Ünal Bey 01', 'Toplantı']);
+        await vi.waitFor(() => http.expectOne('/api/transcripts').flush(RECORDS.slice(0, 2)));
+        await settle();
+      });
+
+      it('takes the busy state off the delete button, and gives it focus back, when the request fails', async () => {
+        const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+        const { rows, harness } = await open('/');
+        const trash = () => rows()[2].querySelector<HTMLButtonElement>('button[aria-label="Telefon dökümünü sil"]')!;
+        trash().focus();
+        trash().click();
+
+        const done = confirm.mock.calls[0][0].accept!() as unknown as Promise<void>;
+        harness.fixture.detectChanges();
+        http.expectOne('/api/transcripts/3').flush(null, { status: 500, statusText: 'Server Error' });
+        await done;
+        harness.fixture.detectChanges();
+
+        expect(trash().querySelector('.p-button-loading-icon')).toBeNull();
+        expect(trash().disabled).toBe(false);
+        await vi.waitFor(() => expect(document.activeElement).toBe(trash()));
+        expect(rows().length).toBe(3);
+      });
+
       it('cannot delete a recording that is still being processed', async () => {
         const { rows } = await open('/', [summary('transcribing', { id: 'r1', name: 'Ünal Bey 01' })]);
         expect(rows()[0].querySelector<HTMLButtonElement>('button[aria-label="Ünal Bey 01 dökümünü sil"]')!.disabled).toBe(true);
@@ -1404,7 +1446,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         selection: { toggle(id: string): void };
         list: { reload(): void };
         changeTag(tagId: string, add: boolean): Promise<void>;
-        setColor(ids: string[], colorId: string | null): Promise<void>;
+        setColor(ids: string[], colorId: string | null, busy?: 'color' | 'tag' | 'delete' | null): Promise<void>;
       };
 
       async function openList(url = '/', items = RECORDS) {
@@ -1653,6 +1695,120 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         page.button('Seçimi bırak')!.click();
         await page.settle();
         expect(height()).toBe('');
+      });
+
+      describe('busy buttons', () => {
+        const loading = (page: Awaited<ReturnType<typeof openList>>, label: string) => page.button(label)!.querySelector('.p-button-loading-icon') !== null;
+        const off = (page: Awaited<ReturnType<typeof openList>>, label: string) => page.button(label)!.disabled;
+
+        it('shows "Renk" as busy while the color request is on its way, and the other actions wait', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          expect(loading(page, 'Renk')).toBe(false);
+          expect(off(page, 'Etiket')).toBe(false);
+
+          const done = page.list().setColor(['1', '2'], 'yapildi', 'color');
+          page.harness.fixture.detectChanges();
+          expect(loading(page, 'Renk')).toBe(true);
+          expect(off(page, 'Renk')).toBe(true);
+          expect(loading(page, 'Etiket')).toBe(false);
+          expect(off(page, 'Etiket')).toBe(true);
+          expect(off(page, 'Sil')).toBe(true);
+          // Letting go of the selection is not one of the actions.
+          expect(off(page, 'Seçimi bırak')).toBe(false);
+
+          http.expectOne(BULK).flush({ updated: ['1', '2'], notFound: [], failed: [] });
+          await done;
+          page.harness.fixture.detectChanges();
+          expect(loading(page, 'Renk')).toBe(false);
+          expect(off(page, 'Etiket')).toBe(false);
+          expect(off(page, 'Sil')).toBe(false);
+          await page.flushReload();
+        });
+
+        it('is not set by a color picked on a row: that is not a bar action', async () => {
+          const page = await openList();
+          await page.select('Telefon');
+
+          const done = page.list().setColor(['1'], 'yapildi');
+          page.harness.fixture.detectChanges();
+          expect(loading(page, 'Renk')).toBe(false);
+          http.expectOne(BULK).flush({ updated: ['1'], notFound: [], failed: [] });
+          await done;
+          await page.flushReload();
+        });
+
+        it('takes the busy state off, and keeps focus on the button, when the color request fails', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          page.button('Renk')!.focus();
+
+          const done = page.list().setColor(['1'], 'yapildi', 'color');
+          page.harness.fixture.detectChanges();
+          http.expectOne(BULK).flush(null, { status: 500, statusText: 'Server Error' });
+          await done;
+          page.harness.fixture.detectChanges();
+
+          expect(loading(page, 'Renk')).toBe(false);
+          expect(off(page, 'Renk')).toBe(false);
+          await vi.waitFor(() => expect(document.activeElement).toBe(page.button('Renk')));
+        });
+
+        it('shows "Etiket" as busy while the tag request is on its way', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+
+          // The tag is on Ünal Bey 01 only: one recording to take it from.
+          const done = page.list().changeTag('unal', false);
+          page.harness.fixture.detectChanges();
+          expect(loading(page, 'Etiket')).toBe(true);
+          expect(off(page, 'Renk')).toBe(true);
+          expect(off(page, 'Sil')).toBe(true);
+
+          http.expectOne(BULK).flush({ updated: ['1'], notFound: [], failed: [] });
+          await done;
+          page.harness.fixture.detectChanges();
+          expect(loading(page, 'Etiket')).toBe(false);
+          expect(off(page, 'Renk')).toBe(false);
+          await page.flushReload();
+        });
+
+        it('shows "Sil" as busy while the delete request is on its way', async () => {
+          const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          page.button('Sil')!.click();
+          await page.settle();
+
+          const done = confirm.mock.calls[0][0].accept!() as unknown as Promise<void>;
+          page.harness.fixture.detectChanges();
+          expect(loading(page, 'Sil')).toBe(true);
+          expect(off(page, 'Renk')).toBe(true);
+          expect(off(page, 'Etiket')).toBe(true);
+
+          http.expectOne(DELETE).flush({ deleted: ['1', '2'], skipped: [], notFound: [], failed: [] });
+          await done;
+          await page.flushReload([RECORDS[2]]);
+          expect(page.count()).toBeNull();
+        });
+
+        it('takes the busy state off "Sil", and gives it focus, when the delete request fails', async () => {
+          const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          page.button('Sil')!.focus();
+          page.button('Sil')!.click();
+          await page.settle();
+
+          const done = confirm.mock.calls[0][0].accept!() as unknown as Promise<void>;
+          page.harness.fixture.detectChanges();
+          http.expectOne(DELETE).flush(null, { status: 500, statusText: 'Server Error' });
+          await done;
+          page.harness.fixture.detectChanges();
+
+          expect(loading(page, 'Sil')).toBe(false);
+          await vi.waitFor(() => expect(document.activeElement).toBe(page.button('Sil')));
+        });
       });
 
       describe('color', () => {
@@ -1976,7 +2132,8 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
 
           expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Silinemedi' }));
           expect(page.count()).toBe('1 kayıt seçili');
-          expect(document.activeElement).toBe(page.button('Sil'));
+          // "Sil" was busy, so off, until the next render: focus goes back to it then.
+          await vi.waitFor(() => expect(document.activeElement).toBe(page.button('Sil')));
         });
       });
 

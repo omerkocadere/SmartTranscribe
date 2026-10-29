@@ -30,7 +30,7 @@ import { Table, TableModule, TablePageEvent } from 'primeng/table';
 import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
 import { lastValueFrom } from 'rxjs';
-import { BulkBar } from '../home/bulk-bar';
+import { BulkBar, BulkBusy } from '../home/bulk-bar';
 import { ColorMenu } from '../home/color-menu';
 import { applyQuery, EMPTY_QUERY, isFiltered, ListPage, ListQuery, parsePage, parseQuery, SortKey, toPageParams, toQueryParams } from '../home/list-query';
 import { Selection } from '../home/selection';
@@ -365,6 +365,7 @@ interface Row {
                 [text]="true"
                 [rounded]="true"
                 [disabled]="row.inProgress"
+                [loading]="deleting().includes(row.item.id)"
                 [ariaLabel]="row.item.name + ' dökümünü sil'"
                 [pTooltip]="row.item.name + ' dökümünü sil'"
                 tooltipPosition="left"
@@ -424,7 +425,8 @@ interface Row {
       <app-bulk-bar
         [items]="selectedItems()"
         [hiddenCount]="hiddenCount()"
-        (colorChange)="setColor(selectedIds(), $event)"
+        [busy]="bulkBusy()"
+        (colorChange)="setColor(selectedIds(), $event, 'color')"
         (tagAdd)="changeTag($event, true)"
         (tagRemove)="changeTag($event, false)"
         (tagCreate)="createTag($event)"
@@ -547,6 +549,10 @@ export class RecordingsTable {
   private drawerPushed = false;
   /** "Yenile" was pressed and its request is on its way. The quiet polls and the reloads after a change do not set it. */
   protected readonly refreshing = signal(false);
+  /** The bulk bar's action whose request is on its way. */
+  protected readonly bulkBusy = signal<BulkBusy | null>(null);
+  /** The recordings whose delete button was pressed and whose request is on its way. */
+  protected readonly deleting = signal<readonly string[]>([]);
   /** The table is being filled: the first load or "Yenile". Assistive technology hears it as busy and as a status. */
   protected readonly busy = computed(() => this.initialLoading() || this.refreshing());
   protected readonly loadStatus = computed(() => (this.busy() ? 'Yükleniyor…' : this.list.hasValue() ? 'Liste yüklendi' : ''));
@@ -741,17 +747,24 @@ export class RecordingsTable {
       acceptButtonProps: { severity: 'danger' },
       rejectButtonProps: { severity: 'secondary', text: true },
       accept: async () => {
+        this.deleting.update((ids) => [...ids, item.id]);
         try {
           await lastValueFrom(this.api.delete(item.id));
         } catch {
+          this.deleting.update((ids) => ids.filter((id) => id !== item.id));
           this.messages.add({ severity: 'error', summary: 'Silinemedi', detail: 'Döküm silinemedi; işleniyor olabilir.' });
-          restoreFocus();
+          // The button is off while it is busy: it can take focus once it is drawn as on again.
+          afterNextRender(() => restoreFocus(), { injector: this.injector });
           return;
         }
         if (this.drawerId() === item.id) {
           this.drawerPushed = false;
           this.setDrawer(null, true);
+        } else {
+          // Gone at once, not when the list has been fetched again: its button is not to be pressed a second time meanwhile.
+          this.list.update((items) => items?.filter((t) => t.id !== item.id));
         }
+        this.deleting.update((ids) => ids.filter((id) => id !== item.id));
         this.list.reload();
         // Its row, and the button that had focus, are going away: "Tümünü seç" heads the same table.
         this.focusSelectAll();
@@ -861,9 +874,9 @@ export class RecordingsTable {
 
   /**
    * Gives these recordings the color (null removes it) with one request, then offers to undo it.
-   * Recordings that already have it are left out. Also used by the bulk bar.
+   * Recordings that already have it are left out. Also used by the bulk bar, which passes what it shows as busy meanwhile.
    */
-  protected async setColor(ids: string[], colorId: string | null): Promise<void> {
+  protected async setColor(ids: string[], colorId: string | null, busy: BulkBusy | null = null): Promise<void> {
     const byId = new Map(this.items().map((t) => [t.id, t]));
     const before = new Map<string, string | null>();
     for (const id of new Set(ids)) {
@@ -874,7 +887,7 @@ export class RecordingsTable {
     }
     if (!before.size) return;
 
-    const updated = await this.organize(this.colorRequest([...before.keys()], colorId), 'Renk değiştirilemedi.');
+    const updated = await this.organize(this.colorRequest([...before.keys()], colorId), 'Renk değiştirilemedi.', busy);
     if (!updated?.length) return;
 
     const name = colorId === null ? null : this.catalogStore.colorById(colorId)?.name;
@@ -894,7 +907,7 @@ export class RecordingsTable {
     this.tagging = true;
     let updated: string[] | null;
     try {
-      updated = await this.organize(this.tagRequest(ids, tagId, add), 'Etiket değiştirilemedi.');
+      updated = await this.organize(this.tagRequest(ids, tagId, add), 'Etiket değiştirilemedi.', 'tag');
     } finally {
       this.tagging = false;
     }
@@ -907,21 +920,27 @@ export class RecordingsTable {
 
   /** The name was typed in the tag menu: create it, then add it to the selection. */
   protected async createTag(name: string): Promise<void> {
-    let tag: OrganizerTag;
+    // "Etiket" is busy from the creating on, through adding the new tag to the selection (changeTag, which keeps it busy itself).
+    this.bulkBusy.set('tag');
     try {
-      tag = await this.catalogStore.createTag(name);
-    } catch (error) {
-      // A refusal arrives as a plain Error with the server's Turkish message; a failed refresh after the tag was created
-      // arrives as the raw HTTP error. The tag exists then, so saying it could not be created would be wrong.
-      const refused = error instanceof Error && !(error instanceof HttpErrorResponse);
-      this.messages.add(
-        refused
-          ? { severity: 'error', summary: 'Etiket oluşturulamadı', detail: error.message }
-          : { severity: 'warn', summary: 'Etiket oluşturuldu', detail: 'Etiket oluşturuldu, ancak liste yenilenemedi.' },
-      );
-      return;
+      let tag: OrganizerTag;
+      try {
+        tag = await this.catalogStore.createTag(name);
+      } catch (error) {
+        // A refusal arrives as a plain Error with the server's Turkish message; a failed refresh after the tag was created
+        // arrives as the raw HTTP error. The tag exists then, so saying it could not be created would be wrong.
+        const refused = error instanceof Error && !(error instanceof HttpErrorResponse);
+        this.messages.add(
+          refused
+            ? { severity: 'error', summary: 'Etiket oluşturulamadı', detail: error.message }
+            : { severity: 'warn', summary: 'Etiket oluşturuldu', detail: 'Etiket oluşturuldu, ancak liste yenilenemedi.' },
+        );
+        return;
+      }
+      await this.changeTag(tag.id, true);
+    } finally {
+      this.bulkBusy.set(null);
     }
-    await this.changeTag(tag.id, true);
   }
 
   protected confirmBulkDelete(): void {
@@ -943,13 +962,17 @@ export class RecordingsTable {
 
   private async deleteAll(ids: string[], restoreFocus: () => void): Promise<void> {
     let result: BulkDeleteResult;
+    this.bulkBusy.set('delete');
     try {
       result = await lastValueFrom(this.api.bulkDelete(ids));
     } catch {
+      this.bulkBusy.set(null);
       this.messages.add({ severity: 'error', summary: 'Silinemedi', detail: 'Kayıtlar silinemedi; işleniyor olabilir.' });
-      restoreFocus();
+      // "Sil" is off while it is busy: it can take focus once it is drawn as on again.
+      afterNextRender(() => restoreFocus(), { injector: this.injector });
       return;
     }
+    this.bulkBusy.set(null);
     // Deleting is the one action that ends the selection; the ones that were skipped are not left selected either.
     // The bar goes with it, so focus moves to "Tümünü seç".
     this.clearSelection();
@@ -966,13 +989,16 @@ export class RecordingsTable {
    * Sends one organize request, reloads the list and reports what was not applied.
    * Resolves with the updated ids, or null when the request itself failed.
    */
-  private async organize(request: BulkOrganizeRequest, failure: string): Promise<string[] | null> {
+  private async organize(request: BulkOrganizeRequest, failure: string, busy: BulkBusy | null): Promise<string[] | null> {
     let result: BulkOrganizeResult;
+    this.bulkBusy.set(busy);
     try {
       result = await lastValueFrom(this.api.bulkOrganize(request));
     } catch {
       this.messages.add({ severity: 'error', summary: failure });
       return null;
+    } finally {
+      this.bulkBusy.set(null);
     }
     this.list.reload();
     this.reportLeftovers('Bazı kayıtlar değişmedi', result, 'değiştirilemedi');

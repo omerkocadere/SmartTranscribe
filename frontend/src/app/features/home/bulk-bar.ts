@@ -1,9 +1,12 @@
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, input, output } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, output } from '@angular/core';
 import { TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { Button } from 'primeng/button';
 import { ColorMenu } from './color-menu';
 import { TagMenu } from './tag-menu';
+
+/** The bar's action whose request is on its way. */
+export type BulkBusy = 'color' | 'tag' | 'delete';
 
 /** CSS variable with the bar's height, so whatever else sits at the bottom of the screen (the undo toast) can stay above it. */
 const HEIGHT_VAR = '--bulk-bar-h';
@@ -29,13 +32,35 @@ const HEIGHT_VAR = '--bulk-bar-h';
         }
       </span>
 
-      <p-button label="Renk" icon="pi pi-angle-down" iconPos="right" severity="secondary" [outlined]="true" [pt]="dialogPt" (onClick)="colorMenu.toggle($event)" />
+      <p-button
+        data-action="color"
+        label="Renk"
+        icon="pi pi-angle-down"
+        iconPos="right"
+        severity="secondary"
+        [outlined]="true"
+        [pt]="dialogPt"
+        [loading]="busy() === 'color'"
+        [disabled]="waitsFor('color')"
+        (onClick)="colorMenu.toggle($event)"
+      />
       <app-color-menu #colorMenu [current]="commonColor()" (pick)="colorChange.emit($event)" />
 
-      <p-button label="Etiket" icon="pi pi-angle-down" iconPos="right" severity="secondary" [outlined]="true" [pt]="dialogPt" (onClick)="tagMenu.toggle($event)" />
+      <p-button
+        data-action="tag"
+        label="Etiket"
+        icon="pi pi-angle-down"
+        iconPos="right"
+        severity="secondary"
+        [outlined]="true"
+        [pt]="dialogPt"
+        [loading]="busy() === 'tag'"
+        [disabled]="waitsFor('tag')"
+        (onClick)="tagMenu.toggle($event)"
+      />
       <app-tag-menu #tagMenu [items]="items()" (add)="tagAdd.emit($event)" (remove)="tagRemove.emit($event)" (create)="tagCreate.emit($event)" />
 
-      <p-button label="Sil" severity="danger" [outlined]="true" (onClick)="remove.emit()" />
+      <p-button data-action="delete" label="Sil" severity="danger" [outlined]="true" [loading]="busy() === 'delete'" [disabled]="waitsFor('delete')" (onClick)="remove.emit()" />
       <p-button label="Seçimi bırak" severity="secondary" [text]="true" (onClick)="clear.emit()" />
     </div>
   `,
@@ -47,6 +72,8 @@ export class BulkBar {
   readonly items = input.required<TranscriptSummary[]>();
   /** How many of them the filter hides. */
   readonly hiddenCount = input(0);
+  /** The action whose request is on its way: its button shows it, and the other two wait for it. */
+  readonly busy = input<BulkBusy | null>(null);
 
   /** The color id to give them all, or null to remove the color. */
   readonly colorChange = output<string | null>();
@@ -67,9 +94,34 @@ export class BulkBar {
     return shown.length > 0 && shown.every((id) => id === shown[0]) ? shown[0] : null;
   });
 
+  /** Another action is on its way: this one waits. */
+  protected waitsFor(action: BulkBusy): boolean {
+    const busy = this.busy();
+    return busy !== null && busy !== action;
+  }
+
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const destroyRef = inject(DestroyRef);
+    const injector = inject(Injector);
+
+    // A busy button is off, and a button that is off cannot keep focus: when its request is through, focus goes back to it
+    // (unless it has gone somewhere on its own meanwhile).
+    let previous: BulkBusy | null = null;
+    effect(() => {
+      const busy = this.busy();
+      const finished = busy === null ? previous : null;
+      previous = busy;
+      if (finished === null) return;
+      afterNextRender(
+        () => {
+          if (document.activeElement && document.activeElement !== document.body) return;
+          host.querySelector<HTMLElement>(`[data-action="${finished}"] button`)?.focus();
+        },
+        { injector },
+      );
+    });
+
     const root = document.documentElement;
     const publish = () => root.style.setProperty(HEIGHT_VAR, `${host.offsetHeight}px`);
 
