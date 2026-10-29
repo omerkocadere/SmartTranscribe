@@ -1,14 +1,33 @@
-import { Component, inject } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  NavigationSkipped,
+  NavigationStart,
+  Router,
+  RouterLink,
+  RouterLinkActive,
+  RouterOutlet,
+} from '@angular/router';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { ConfirmDialog } from 'primeng/confirmdialog';
+import { ProgressBar } from 'primeng/progressbar';
 import { Toast } from 'primeng/toast';
+
+/** A page change shorter than this shows no bar at all: a flash of one is worse than none. */
+const PROGRESS_DELAY_MS = 150;
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Toast, ConfirmDialog],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ProgressBar, Toast, ConfirmDialog],
   template: `
+    <!-- A thin bar across the top while a page is on its way (its code, if it is loaded on demand, included). Above every overlay. -->
+    @if (navigating()) {
+      <p-progressbar class="fixed inset-x-0 top-0 z-[2000] block h-1" mode="indeterminate" aria-label="Sayfa yükleniyor" />
+    }
+
     <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 pt-6 pb-4">
       <a routerLink="/" class="group flex items-center gap-3 no-underline" aria-label="SmartTranscribe ana sayfa">
         <span class="rec-dot" aria-hidden="true"></span>
@@ -59,4 +78,40 @@ export class App {
   private readonly api = inject(TranscriptsApi);
   protected readonly health = rxResource({ stream: () => this.api.health() });
   protected readonly confirmPt = { host: { role: null } };
+
+  /** A page change has been on its way for longer than `PROGRESS_DELAY_MS`: from its start to its end, cancel or failure. */
+  protected readonly navigating = signal(false);
+
+  constructor() {
+    // The change in flight: the bar belongs to it, and only its own end takes the bar away (a newer change cancels it, in either order).
+    let current: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      current = null;
+      this.navigating.set(false);
+    };
+    inject(DestroyRef).onDestroy(() => clearTimeout(timer));
+
+    inject(Router)
+      .events.pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (event instanceof NavigationStart) {
+          current = event.id;
+          // One that follows another already shown keeps the bar; otherwise the bar waits a moment.
+          if (!this.navigating() && timer === undefined) {
+            timer = setTimeout(() => {
+              timer = undefined;
+              this.navigating.set(true);
+            }, PROGRESS_DELAY_MS);
+          }
+        } else if (
+          (event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError || event instanceof NavigationSkipped) &&
+          event.id === current
+        ) {
+          stop();
+        }
+      });
+  }
 }
