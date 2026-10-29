@@ -17,7 +17,7 @@ import { Toast } from 'primeng/toast';
       <nav class="mr-auto" aria-label="Ana gezinti">
         <a
           routerLink="/kayitlar"
-          routerLinkActive="text-primary"
+          routerLinkActive="text-primary!"
           ariaCurrentWhenActive="page"
           class="text-sm text-surface-300 no-underline hover:text-primary"
           >Kayıtlar</a

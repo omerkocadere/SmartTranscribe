@@ -54,9 +54,13 @@ export const SmartPreset = definePreset(Aura, {
   components: {
     // No text in the app is smaller than text-sm (0.875rem); Aura's tags (status, "#" tags) are 0.75rem.
     tag: { root: { fontSize: '0.875rem' } },
+    // The label of a chip (the tags picked in the organize card) and of a small message (the single-speaker warning) are 0.75rem in Aura.
+    chip: { label: { fontSize: '0.875rem' } },
+    message: { text: { sm: { fontSize: '0.875rem' } } },
     // Aura's tooltip is 0.75rem text in a 12.5rem box: too small to read a note. Readable text and room for a paragraph.
     // Light on the dark app (stone-900 on stone-100 is about 16:1), so it never blends into a hovered row (surface-800/40)
-    // or the page; the token has no border, so the shadow draws a 1px ring and a drop shadow.
+    // or the page. The token takes one valid shadow (a comma list is wrapped in calc() by the theme and is dropped by the browser);
+    // the 1px ring comes from the class the note tooltip is given, see RecordingsTable.
     tooltip: {
       root: {
         fontSize: '1rem',
@@ -64,7 +68,7 @@ export const SmartPreset = definePreset(Aura, {
         padding: '0.625rem 0.875rem',
         background: '{surface.100}',
         color: '{surface.900}',
-        shadow: '0 0 0 1px {surface.300}, 0 8px 24px rgb(0 0 0 / 0.55)',
+        shadow: '0 8px 24px rgb(0 0 0 / 0.55)',
       },
     },
   },

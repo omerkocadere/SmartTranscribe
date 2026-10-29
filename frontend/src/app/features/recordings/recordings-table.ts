@@ -343,6 +343,8 @@ interface Row {
                 [text]="true"
                 [rounded]="true"
                 [ariaLabel]="row.item.name + ' dökümünü aç'"
+                [pTooltip]="row.item.name + ' dökümünü aç'"
+                tooltipPosition="left"
                 (onClick)="openPage(row.item.id)"
               />
               <p-button
@@ -353,6 +355,8 @@ interface Row {
                 [rounded]="true"
                 [disabled]="row.inProgress"
                 [ariaLabel]="row.item.name + ' dökümünü sil'"
+                [pTooltip]="row.item.name + ' dökümünü sil'"
+                tooltipPosition="left"
                 (onClick)="confirmDelete(row.item)"
               />
             </td>
@@ -492,7 +496,9 @@ export class RecordingsTable {
    * open while the pointer is on it ([autoHide]=false). Font, width and colors: the theme's tooltip tokens.
    */
   protected readonly noteTooltipClass =
-    '[&_.p-tooltip-text]:whitespace-pre-line [&_.p-tooltip-text]:wrap-anywhere [&_.p-tooltip-text]:max-h-[80vh] [&_.p-tooltip-text]:overflow-y-auto';
+    '[&_.p-tooltip-text]:whitespace-pre-line [&_.p-tooltip-text]:wrap-anywhere [&_.p-tooltip-text]:max-h-[80vh] [&_.p-tooltip-text]:overflow-y-auto ' +
+    // The theme's shadow token takes one value; the 1px ring that sets the light tooltip off a hovered row is drawn here, with its drop shadow.
+    '[&_.p-tooltip-text]:ring-1 [&_.p-tooltip-text]:ring-surface-300 [&_.p-tooltip-text]:shadow-2xl';
   protected readonly selectedIdSet = this.selection.ids;
 
   /** The recording whose color menu is open; the shared menu follows it. */
@@ -504,7 +510,11 @@ export class RecordingsTable {
   private readonly colorMenu = viewChild.required(ColorMenu);
 
   protected readonly columnCount = computed(() => (this.compact() ? 8 : 9));
-  protected readonly tablePt = computed(() => ({ table: { 'aria-labelledby': this.labelledBy() ?? null } }));
+  protected readonly tablePt = computed(() => ({
+    table: { 'aria-labelledby': this.labelledBy() ?? null },
+    // The header is as large as the rows: 0.875rem.
+    thead: { class: 'text-sm' },
+  }));
   /** The filter funnel and its menu are named after the column; PrimeNG's own label is the same for every column. */
   protected readonly colorFilterPt = computed(() => this.filterPt('Renk', this.colorFilter().length));
   protected readonly tagFilterPt = computed(() => this.filterPt('Etiket', this.tagFilter().length));
@@ -961,6 +971,10 @@ export class RecordingsTable {
     return {
       pcColumnFilterButton: { root: { 'aria-label': name } },
       filterOverlay: { 'aria-label': `${column} filtresi` },
+      // Both of its buttons (clear, apply) are off, which leaves the bar empty but padded: a blank strip under the last option.
+      filterButtonBar: { class: 'hidden!' },
+      // The rule is a column with a gap, and its second item (the remove-rule button, off here) is empty: the gap is the strip below the last option.
+      filterRule: { class: 'gap-0' },
     };
   }
 }

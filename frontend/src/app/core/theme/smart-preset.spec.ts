@@ -25,6 +25,14 @@ describe('SmartPreset', () => {
     expect(rem(components['tag'].root['fontSize'])).toBeGreaterThanOrEqual(0.875);
   });
 
+  it('never sets the text of a chip label or a small message smaller than text-sm (0.875rem)', () => {
+    const preset = SmartPreset as unknown as {
+      components: { chip: { label: { fontSize: string } }; message: { text: { sm: { fontSize: string } } } };
+    };
+    expect(rem(preset.components.chip.label.fontSize)).toBeGreaterThanOrEqual(0.875);
+    expect(rem(preset.components.message.text.sm.fontSize)).toBeGreaterThanOrEqual(0.875);
+  });
+
   it('keeps the text of small fields and buttons at text-sm (0.875rem)', () => {
     const semantic = (SmartPreset as { semantic: { formField: { sm: { fontSize: string } } } }).semantic;
     expect(rem(semantic.formField.sm.fontSize)).toBeGreaterThanOrEqual(0.875);
@@ -41,8 +49,8 @@ describe('SmartPreset', () => {
     // The surfaces are the stone palette (see the preset's colorScheme).
     const stone = (Aura as unknown as { primitive: { stone: Record<number, string> } }).primitive.stone;
     expect(contrast(stone[100], stone[900])).toBeGreaterThanOrEqual(4.5);
-    // A 1px ring (the token has no border) and a drop shadow.
-    expect(root['shadow']).toMatch(/^0 0 0 1px /);
-    expect(root['shadow']).toContain('0 8px 24px');
+    // One valid shadow: the theme wraps a comma list of shadows in calc(), which the browser drops (no shadow at all).
+    expect(root['shadow']).toBe('0 8px 24px rgb(0 0 0 / 0.55)');
+    expect(root['shadow']).not.toContain(',');
   });
 });

@@ -273,6 +273,20 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
       expect(document.body.querySelector('[role="dialog"][aria-label="Renk filtresi"] p-listbox [aria-label="Renk"]')).not.toBeNull();
     });
 
+    it('has no empty strip under the last option of a filter menu: no button bar, no gap for the remove-rule button', async () => {
+      const { openFilter } = await open('/');
+      await openFilter('Renk');
+
+      const menu = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Renk filtresi"]')!;
+      expect(menu.querySelector('.p-datatable-filter-buttonbar')!.classList).toContain('hidden!');
+      expect(menu.querySelector('.p-datatable-filter-rule')!.classList).toContain('gap-0');
+    });
+
+    it('sets the header as large as the rows (text-sm)', async () => {
+      const { el } = await open('/');
+      expect(el.querySelector('thead')!.classList).toContain('text-sm');
+    });
+
     it('writes a picked color to the URL and narrows the list', async () => {
       const { router, rowNames, pick, funnel } = await open('/');
 
@@ -864,6 +878,9 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         expect(tooltip.textContent).toBe(note);
         expect(tooltip.className).toContain('[&_.p-tooltip-text]:whitespace-pre-line');
         expect(tooltip.className).toContain('[&_.p-tooltip-text]:overflow-y-auto');
+        // The theme's shadow token cannot hold a ring, so the ring comes from the class.
+        expect(tooltip.className).toContain('[&_.p-tooltip-text]:ring-1');
+        expect(tooltip.className).toContain('[&_.p-tooltip-text]:shadow-2xl');
         expect(tooltip.className).not.toContain('line-clamp');
       });
 
