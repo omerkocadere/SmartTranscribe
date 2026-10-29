@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BulkOrganizeRequest, BulkOrganizeResult, isInProgress, TranscriptSummary } from '@core/api/models';
@@ -79,6 +79,9 @@ export class HistoryList {
   constructor() {
     // The list still works without colors and tags, so a failed load is not an error here; the catalog is empty until it succeeds.
     this.catalogStore.load().catch(() => undefined);
+
+    // The offer's undo belongs to this list (it reloads it); left behind, it would reappear on the next visit.
+    inject(DestroyRef).onDestroy(() => this.undo.dismiss());
 
     // Keep refreshing only while something is still being processed.
     effect(onCleanup => {

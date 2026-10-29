@@ -72,4 +72,58 @@ describe('UndoService', () => {
     expect(undo.current()).toBeNull();
     expect(run).not.toHaveBeenCalled();
   });
+
+  describe('while the user is reading it', () => {
+    it('stops the clock on pause and gives back the time that was left on resume', () => {
+      undo.offer('x', async () => undefined);
+      vi.advanceTimersByTime(3000);
+
+      undo.pause();
+      vi.advanceTimersByTime(60_000);
+      expect(undo.current()).not.toBeNull();
+
+      undo.resume();
+      vi.advanceTimersByTime(4999);
+      expect(undo.current()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(undo.current()).toBeNull();
+    });
+
+    it('a new offer made while paused waits for the resume and then gets its full time', () => {
+      undo.offer('ilk', async () => undefined);
+      undo.pause();
+      undo.offer('ikinci', async () => undefined);
+
+      vi.advanceTimersByTime(60_000);
+      expect(undo.current()).toEqual({ message: 'ikinci' });
+
+      undo.resume();
+      vi.advanceTimersByTime(7999);
+      expect(undo.current()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(undo.current()).toBeNull();
+    });
+
+    it('pausing twice does not lose time, and resuming without a pause does nothing', () => {
+      undo.resume();
+      undo.offer('x', async () => undefined);
+      vi.advanceTimersByTime(2000);
+      undo.pause();
+      vi.advanceTimersByTime(5000);
+      undo.pause();
+      undo.resume();
+      vi.advanceTimersByTime(6000);
+      expect(undo.current()).toBeNull();
+    });
+
+    it('forgets the pause when the offer is gone, so the next offer lapses normally', () => {
+      undo.offer('x', async () => undefined);
+      undo.pause();
+      undo.dismiss();
+
+      undo.offer('y', async () => undefined);
+      vi.advanceTimersByTime(8000);
+      expect(undo.current()).toBeNull();
+    });
+  });
 });

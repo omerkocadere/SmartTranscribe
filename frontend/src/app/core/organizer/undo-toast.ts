@@ -8,9 +8,15 @@ import { UndoService } from './undo';
   template: `
     <div aria-live="polite">
       @if (undo.current(); as offer) {
-        <div class="pointer-events-auto flex items-center gap-4 rounded-xl border border-surface-700 bg-surface-900 py-2 pr-2 pl-4 text-sm text-surface-0 shadow-lg">
+        <div
+          class="pointer-events-auto flex items-center gap-4 rounded-xl border border-surface-700 bg-surface-900 py-2 pr-2 pl-4 text-sm text-surface-0 shadow-lg"
+          (mouseenter)="setHovered(true)"
+          (mouseleave)="setHovered(false)"
+          (focusin)="focusIn($event)"
+          (focusout)="focusOut($event)"
+        >
           <span>{{ offer.message }}</span>
-          <button type="button" class="rounded-lg px-3 py-1.5 font-medium text-primary hover:bg-surface-800" (click)="undo.undo()">Geri al</button>
+          <button type="button" class="rounded-lg px-3 py-1.5 font-medium text-primary hover:bg-surface-800" (click)="run()">Geri al</button>
         </div>
       }
     </div>
@@ -18,4 +24,39 @@ import { UndoService } from './undo';
 })
 export class UndoToast {
   protected readonly undo = inject(UndoService);
+
+  private hovered = false;
+  private focused = false;
+  /** What had focus before the toast took it, so Geri al can hand it back instead of dropping focus on the page. */
+  private previous: Element | null = null;
+
+  protected setHovered(hovered: boolean): void {
+    this.hovered = hovered;
+    this.hold();
+  }
+
+  protected focusIn(event: FocusEvent): void {
+    this.previous = event.relatedTarget instanceof Element && !(event.currentTarget as Element).contains(event.relatedTarget) ? event.relatedTarget : this.previous;
+    this.focused = true;
+    this.hold();
+  }
+
+  protected focusOut(event: FocusEvent): void {
+    // Moving between the toast's own controls is not leaving it.
+    if (event.relatedTarget instanceof Node && (event.currentTarget as Element).contains(event.relatedTarget)) return;
+    this.focused = false;
+    this.hold();
+  }
+
+  protected run(): void {
+    const restore = this.previous;
+    this.previous = null;
+    void this.undo.undo();
+    if (restore?.isConnected && restore instanceof HTMLElement) restore.focus();
+  }
+
+  private hold(): void {
+    if (this.hovered || this.focused) this.undo.pause();
+    else this.undo.resume();
+  }
 }

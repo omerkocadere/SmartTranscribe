@@ -37,4 +37,97 @@ describe('UndoToast', () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(el.querySelector('button')).toBeNull();
   });
+
+  describe('timing', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('does not lapse while focus is inside, and lapses after the time that was left once focus leaves', async () => {
+      vi.useFakeTimers();
+      const { fixture, el, undo } = render();
+      undo.offer('x', async () => undefined);
+      fixture.detectChanges(); // whenStable would wait on the fake clock
+      const button = el.querySelector('button')!;
+
+      vi.advanceTimersByTime(3000);
+      button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      vi.advanceTimersByTime(8000);
+      expect(undo.current()).not.toBeNull();
+
+      button.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      vi.advanceTimersByTime(4999);
+      expect(undo.current()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(undo.current()).toBeNull();
+    });
+
+    it('does not lapse while the pointer is over it', async () => {
+      vi.useFakeTimers();
+      const { fixture, el, undo } = render();
+      undo.offer('x', async () => undefined);
+      fixture.detectChanges(); // whenStable would wait on the fake clock
+      const card = el.querySelector('button')!.parentElement!;
+
+      card.dispatchEvent(new MouseEvent('mouseenter'));
+      vi.advanceTimersByTime(20_000);
+      expect(undo.current()).not.toBeNull();
+
+      card.dispatchEvent(new MouseEvent('mouseleave'));
+      vi.advanceTimersByTime(8000);
+      expect(undo.current()).toBeNull();
+    });
+
+    it('keeps waiting when the pointer leaves but focus is still inside', async () => {
+      vi.useFakeTimers();
+      const { fixture, el, undo } = render();
+      undo.offer('x', async () => undefined);
+      fixture.detectChanges(); // whenStable would wait on the fake clock
+      const button = el.querySelector('button')!;
+      const card = button.parentElement!;
+
+      button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      card.dispatchEvent(new MouseEvent('mouseenter'));
+      card.dispatchEvent(new MouseEvent('mouseleave'));
+      vi.advanceTimersByTime(20_000);
+      expect(undo.current()).not.toBeNull();
+      undo.dismiss();
+    });
+  });
+
+  describe('focus', () => {
+    it('goes back to what had it before the toast, when Geri al is used', async () => {
+      const { fixture, el, undo } = render();
+      const before = document.createElement('button');
+      document.body.append(before, el);
+      before.focus();
+      undo.offer('x', async () => undefined);
+      await fixture.whenStable();
+
+      const button = el.querySelector('button')!;
+      button.focus();
+      expect(document.activeElement).toBe(button);
+      button.click();
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(before);
+      before.remove();
+      el.remove();
+    });
+
+    it('is left alone when what had focus before is gone', async () => {
+      const { fixture, el, undo } = render();
+      const before = document.createElement('button');
+      document.body.append(before, el);
+      before.focus();
+      undo.offer('x', async () => undefined);
+      await fixture.whenStable();
+
+      el.querySelector('button')!.focus();
+      before.remove();
+      el.querySelector('button')!.click();
+      await fixture.whenStable();
+
+      expect(document.activeElement).not.toBe(before);
+      el.remove();
+    });
+  });
 });

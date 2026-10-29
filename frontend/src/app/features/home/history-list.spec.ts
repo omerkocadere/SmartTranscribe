@@ -90,6 +90,20 @@ describe('HistoryList', () => {
     http.expectOne('/api/transcripts').flush([]);
   });
 
+  it('takes its undo offer away when it is destroyed, so it cannot come back on another visit', async () => {
+    const undo = TestBed.inject(UndoService);
+    const fixture = TestBed.createComponent(HistoryList);
+    flushCatalog();
+    TestBed.tick();
+    http.expectOne('/api/transcripts').flush([]);
+    await fixture.whenStable();
+
+    undo.offer('1 kayıtta renk kaldırıldı', async () => undefined);
+    fixture.destroy();
+
+    expect(undo.current()).toBeNull();
+  });
+
   it('shows empty state text when list is empty', async () => {
     const fixture = TestBed.createComponent(HistoryList);
     flushCatalog();
