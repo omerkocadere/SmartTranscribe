@@ -1,7 +1,12 @@
-import { Component, computed, inject, input, output, viewChild } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
+import { Listbox } from 'primeng/listbox';
 import { Popover } from 'primeng/popover';
+
+/** The "Rengi kaldır" entry's value; no color id is ever empty. */
+const REMOVE = '';
 
 /**
  * The colors of the catalog, in its order, plus "Rengi kaldır". It only reports the choice; whoever opens it
@@ -9,57 +14,56 @@ import { Popover } from 'primeng/popover';
  */
 @Component({
   selector: 'app-color-menu',
-  imports: [Popover],
+  imports: [Popover, Listbox, FormsModule],
   template: `
-    <p-popover ariaLabel="Renk seç" (onHide)="closed()">
-      <div role="menu" aria-label="Renk" class="flex w-52 max-w-full flex-col" (keydown)="move($event)">
-        @for (c of colors(); track c.id) {
-          <!-- The popover moves focus to its [autofocus] element: the current color, else the first one. -->
-          <button
-            type="button"
-            role="menuitemradio"
-            class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-surface-0 hover:bg-surface-800 focus-visible:bg-surface-800"
-            [attr.aria-checked]="c.id === current()"
-            [attr.autofocus]="c.id === focused() ? '' : null"
-            (click)="choose(c.id)"
-          >
-            <span class="size-3 shrink-0 rounded-full" [style.background]="c.hex" aria-hidden="true"></span>
-            <span class="min-w-0 flex-1 truncate">{{ c.name }}</span>
-            @if (c.id === current()) {
-              <i class="pi pi-check text-xs" aria-hidden="true"></i>
-            }
-          </button>
-        }
-        <button
-          type="button"
-          role="menuitem"
-          class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-surface-300 hover:bg-surface-800 focus-visible:bg-surface-800"
-          [class.mt-1]="colors().length"
-          [attr.autofocus]="focused() === null ? '' : null"
-          (click)="choose(null)"
-        >
-          <i class="pi pi-times size-3 shrink-0 text-xs" aria-hidden="true"></i>
-          Rengi kaldır
-        </button>
-      </div>
+    <p-popover ariaLabel="Renk seç" (onShow)="shown()" (onHide)="closed()">
+      <p-listbox
+        class="block w-52 max-w-full"
+        ariaLabel="Renk"
+        optionLabel="name"
+        optionValue="id"
+        [options]="options()"
+        [checkmark]="true"
+        [highlightOnSelect]="false"
+        [autoOptionFocus]="!hasCurrent()"
+        [ngModel]="selected()"
+        (ngModelChange)="selected.set($event)"
+        (onClick)="choose($event.option.id)"
+      >
+        <ng-template #item let-option>
+          @if (option.id === remove) {
+            <span class="flex items-center gap-2 text-surface-300">
+              <i class="pi pi-times size-3 shrink-0 text-xs" aria-hidden="true"></i>
+              {{ option.name }}
+            </span>
+          } @else {
+            <span class="flex items-center gap-2">
+              <span class="size-3 shrink-0 rounded-full" [style.background]="option.hex" aria-hidden="true"></span>
+              <span class="min-w-0 flex-1 truncate">{{ option.name }}</span>
+            </span>
+          }
+        </ng-template>
+      </p-listbox>
     </p-popover>
   `,
 })
 export class ColorMenu {
   private readonly catalog = inject(OrganizerCatalogStore);
   private readonly popover = viewChild.required(Popover);
+  private readonly listbox = viewChild.required(Listbox);
 
   /** The color the recording has now, marked in the menu. A color that is no longer in the catalog counts as none. */
   readonly current = input<string | null>(null);
   readonly pick = output<string | null>();
 
-  protected readonly colors = computed(() => this.catalog.catalog().colors.map((c) => ({ id: c.id, name: c.name, hex: TONES[c.tone].hex })));
+  protected readonly remove = REMOVE;
 
-  /** Where focus lands on open. */
-  protected readonly focused = computed(() => {
-    const colors = this.colors();
-    return colors.find((c) => c.id === this.current())?.id ?? colors[0]?.id ?? null;
-  });
+  private readonly colors = computed(() => this.catalog.catalog().colors.map((c) => ({ id: c.id, name: c.name, hex: TONES[c.tone].hex })));
+  protected readonly options = computed(() => [...this.colors(), { id: REMOVE, name: 'Rengi kaldır', hex: '' }]);
+  protected readonly hasCurrent = computed(() => this.colors().some((c) => c.id === this.current()));
+
+  /** What the list marks. The list changes it itself on a click, so it is put back to the current color every time the menu opens. */
+  protected readonly selected = linkedSignal<string | null>(() => (this.hasCurrent() ? this.current() : null));
 
   /** The popover forgets its trigger before it reports closing, so the menu remembers it to hand focus back. */
   private trigger: HTMLElement | null = null;
@@ -69,29 +73,20 @@ export class ColorMenu {
     this.popover().toggle(event);
   }
 
-  protected choose(colorId: string | null): void {
+  /** Focus goes into the list (on the current color, else the first), so the arrow keys work at once. */
+  protected shown(): void {
+    this.selected.set(this.hasCurrent() ? this.current() : null);
+    this.listbox().listViewChild()?.nativeElement.focus();
+  }
+
+  protected choose(colorId: string): void {
     this.popover().hide();
-    this.pick.emit(colorId);
+    this.pick.emit(colorId === REMOVE ? null : colorId);
   }
 
   /** Escape (or any close) leaves focus inside a popover that is about to vanish; put it back on the trigger. A click elsewhere keeps its own focus. */
   protected closed(): void {
     const active = document.activeElement;
     if (!active || active === document.body || this.popover().container?.contains(active)) this.trigger?.focus();
-  }
-
-  /** Arrow keys, Home and End walk the entries; Tab and Escape behave as everywhere else. */
-  protected move(event: KeyboardEvent): void {
-    const keys: Record<string, (index: number, last: number) => number> = {
-      ArrowDown: (i, last) => (i >= last ? 0 : i + 1),
-      ArrowUp: (i, last) => (i <= 0 ? last : i - 1),
-      Home: () => 0,
-      End: (_, last) => last,
-    };
-    const step = keys[event.key];
-    if (!step) return;
-    const entries = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'));
-    entries[step(entries.indexOf(document.activeElement as HTMLButtonElement), entries.length - 1)]?.focus();
-    event.preventDefault();
   }
 }

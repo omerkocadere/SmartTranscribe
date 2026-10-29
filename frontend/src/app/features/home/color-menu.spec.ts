@@ -4,6 +4,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { OrganizerCatalog } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { tolerateJsdomStyleErrors } from '../../testing/jsdom-style';
 import { ColorMenu } from './color-menu';
 
 const CATALOG: OrganizerCatalog = {
@@ -28,6 +29,7 @@ class Host {
 }
 
 describe('ColorMenu', () => {
+  tolerateJsdomStyleErrors();
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   });
@@ -44,15 +46,18 @@ describe('ColorMenu', () => {
     document.body.appendChild(fixture.nativeElement);
     await fixture.whenStable();
     const trigger = fixture.nativeElement.querySelector('#trigger') as HTMLButtonElement;
-    const entries = () => Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button'));
+    const list = () => document.body.querySelector<HTMLElement>('p-listbox [role="listbox"]');
+    const entries = () => Array.from(document.body.querySelectorAll<HTMLElement>('p-listbox li[role="option"]'));
+    /** The entry the list's keyboard cursor is on (focus stays on the list itself, which points at the entry). */
+    const cursor = () => document.body.querySelector<HTMLElement>('p-listbox li[data-p-focused="true"]');
     const open = async () => {
       trigger.click();
       await fixture.whenStable();
     };
-    return { fixture, host: fixture.componentInstance, trigger, entries, open };
+    return { fixture, host: fixture.componentInstance, trigger, entries, list, cursor, open };
   }
 
-  const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const pressKey = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
 
   it('is closed until the trigger is used', async () => {
     const { entries } = await render();
@@ -68,7 +73,7 @@ describe('ColorMenu', () => {
   it('marks the current color', async () => {
     const { open, entries } = await render('yapilacak');
     await open();
-    expect(entries().map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', null]);
+    expect(entries().map((b) => b.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
   });
 
   it('reports the picked color and closes', async () => {
@@ -87,38 +92,54 @@ describe('ColorMenu', () => {
   });
 
   it('puts focus on the current color', async () => {
-    const { open, entries } = await render('yapildi');
+    const { open, entries, list, cursor } = await render('yapildi');
     await open();
-    await vi.waitFor(() => expect(document.activeElement).toBe(entries()[2]));
+    await vi.waitFor(() => expect(document.activeElement).toBe(list()));
+    expect(cursor()).toBe(entries()[2]);
   });
 
   it('puts focus on the first color when there is no current one', async () => {
-    const { open, entries } = await render();
+    const { open, entries, list, cursor } = await render();
     await open();
-    await vi.waitFor(() => expect(document.activeElement).toBe(entries()[0]));
+    await vi.waitFor(() => expect(document.activeElement).toBe(list()));
+    expect(cursor()).toBe(entries()[0]);
   });
 
-  it('walks the entries with the arrow keys, wrapping around, and Home and End', async () => {
-    const { open, entries } = await render();
+  it('walks the entries with the arrow keys, and Home and End', async () => {
+    const { open, entries, list, cursor, fixture } = await render();
     await open();
-    await vi.waitFor(() => expect(document.activeElement).toBe(entries()[0]));
+    await vi.waitFor(() => expect(document.activeElement).toBe(list()));
+    expect(cursor()).toBe(entries()[0]);
+    const press = async (key: string) => {
+      pressKey(key);
+      await fixture.whenStable();
+    };
 
-    press('ArrowDown');
-    expect(document.activeElement).toBe(entries()[1]);
-    press('End');
-    expect(document.activeElement).toBe(entries()[3]);
-    press('ArrowDown');
-    expect(document.activeElement).toBe(entries()[0]);
-    press('ArrowUp');
-    expect(document.activeElement).toBe(entries()[3]);
-    press('Home');
-    expect(document.activeElement).toBe(entries()[0]);
+    await press('ArrowDown');
+    expect(cursor()).toBe(entries()[1]);
+    await press('End');
+    expect(cursor()).toBe(entries()[3]);
+    await press('ArrowUp');
+    expect(cursor()).toBe(entries()[2]);
+    await press('Home');
+    expect(cursor()).toBe(entries()[0]);
+  });
+
+  it('marks the current color again when it is opened after picking the same one', async () => {
+    const { open, entries, fixture } = await render('yapilacak');
+    await open();
+    entries()[1].click();
+    await vi.waitFor(() => expect(entries()).toEqual([]));
+
+    await open();
+    await fixture.whenStable();
+    expect(entries().map((b) => b.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
   });
 
   it('closes on Escape and gives focus back to the trigger', async () => {
-    const { open, entries, trigger } = await render();
+    const { open, list, entries, trigger } = await render();
     await open();
-    await vi.waitFor(() => expect(document.activeElement).toBe(entries()[0]));
+    await vi.waitFor(() => expect(document.activeElement).toBe(list()));
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
@@ -127,9 +148,9 @@ describe('ColorMenu', () => {
   });
 
   it('gives focus back to the trigger after a pick', async () => {
-    const { open, entries, trigger } = await render();
+    const { open, list, entries, trigger } = await render();
     await open();
-    await vi.waitFor(() => expect(document.activeElement).toBe(entries()[0]));
+    await vi.waitFor(() => expect(document.activeElement).toBe(list()));
 
     entries()[1].click();
 

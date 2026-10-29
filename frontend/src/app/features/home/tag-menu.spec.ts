@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { summary } from '../../testing/fixtures';
+import { tolerateJsdomStyleErrors } from '../../testing/jsdom-style';
 import { TagMenu } from './tag-menu';
 
 const CATALOG: OrganizerCatalog = {
@@ -29,6 +30,7 @@ class Host {
 }
 
 describe('TagMenu', () => {
+  tolerateJsdomStyleErrors();
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   });
@@ -47,9 +49,13 @@ describe('TagMenu', () => {
     await fixture.whenStable();
     const trigger = fixture.nativeElement.querySelector('#trigger') as HTMLButtonElement;
     const search = () => document.body.querySelector<HTMLInputElement>('input[aria-label="Etiket ara ya da oluştur"]')!;
-    const boxes = () => Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="checkbox"]'));
-    const box = (name: string) => boxes().find((b) => b.textContent!.trim() === name)!;
-    const createRow = () => Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent!.includes('oluştur ve ekle'));
+    const labels = () => Array.from(document.body.querySelectorAll<HTMLLabelElement>('p-checkbox')).map((c) => c.closest('label')!);
+    const boxes = () => labels().map((l) => l.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+    const nameOf = (l: HTMLElement) => l.textContent!.trim();
+    const box = (name: string) => labels().find((l) => nameOf(l) === name)!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    /** What a screen reader gets: on all (true), on some (mixed), on none (false). */
+    const stateOf = (input: HTMLInputElement) => (input.indeterminate ? 'mixed' : String(input.checked));
+    const createRow = () => Array.from(document.body.querySelectorAll<HTMLButtonElement>('p-button button')).find((b) => b.textContent!.includes('oluştur ve ekle'));
     const open = async () => {
       trigger.click();
       await fixture.whenStable();
@@ -60,7 +66,7 @@ describe('TagMenu', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       await fixture.whenStable();
     };
-    return { fixture, host: fixture.componentInstance, trigger, search, boxes, box, createRow, open, type };
+    return { fixture, host: fixture.componentInstance, trigger, search, boxes, box, labels, nameOf, stateOf, createRow, open, type };
   }
 
   it('is closed until the trigger is used', async () => {
@@ -69,29 +75,29 @@ describe('TagMenu', () => {
   });
 
   it('lists every tag of the catalog by name, Turkish order', async () => {
-    const { open, boxes } = await render();
+    const { open, labels, nameOf } = await render();
     await open();
-    expect(boxes().map((b) => b.textContent!.trim())).toEqual(['Çözüm', 'Fatura', 'Ünal Bey']);
+    expect(labels().map(nameOf)).toEqual(['Çözüm', 'Fatura', 'Ünal Bey']);
   });
 
   it('shows a tag on only some of the selected recordings as indeterminate, and the others as off', async () => {
-    const { open, box } = await render();
+    const { open, box, stateOf } = await render();
     await open();
-    expect(box('Ünal Bey').getAttribute('aria-checked')).toBe('mixed');
-    expect(box('Fatura').getAttribute('aria-checked')).toBe('false');
+    expect(stateOf(box('Ünal Bey'))).toBe('mixed');
+    expect(stateOf(box('Fatura'))).toBe('false');
   });
 
   it('shows a tag on all of the selected recordings as checked', async () => {
-    const { open, box } = await render([summary('ready', { id: '1', tagIds: ['t1'] }), summary('ready', { id: '2', tagIds: ['t1', 't2'] })]);
+    const { open, box, stateOf } = await render([summary('ready', { id: '1', tagIds: ['t1'] }), summary('ready', { id: '2', tagIds: ['t1', 't2'] })]);
     await open();
-    expect(box('Ünal Bey').getAttribute('aria-checked')).toBe('true');
-    expect(box('Fatura').getAttribute('aria-checked')).toBe('mixed');
+    expect(stateOf(box('Ünal Bey'))).toBe('true');
+    expect(stateOf(box('Fatura'))).toBe('mixed');
   });
 
   it('ignores tags that left the catalog', async () => {
-    const { open, boxes } = await render([summary('ready', { id: '1', tagIds: ['gone'] })]);
+    const { open, boxes, stateOf } = await render([summary('ready', { id: '1', tagIds: ['gone'] })]);
     await open();
-    expect(boxes().map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
+    expect(boxes().map(stateOf)).toEqual(['false', 'false', 'false']);
   });
 
   it('adds a half-checked tag to all of them', async () => {
@@ -116,12 +122,12 @@ describe('TagMenu', () => {
   });
 
   it('stays open after a click, for the next change, and shows the new state once the recordings change', async () => {
-    const { open, box, host, fixture } = await render();
+    const { open, box, host, fixture, stateOf } = await render();
     await open();
     box('Fatura').click();
     host.items.set([summary('ready', { id: '1', tagIds: ['t1', 't2'] }), summary('ready', { id: '2', tagIds: ['t2'] })]);
     await fixture.whenStable();
-    expect(box('Fatura').getAttribute('aria-checked')).toBe('true');
+    expect(stateOf(box('Fatura'))).toBe('true');
   });
 
   it('puts focus in the search box', async () => {
@@ -131,10 +137,10 @@ describe('TagMenu', () => {
   });
 
   it('narrows the list to what matches the search, ignoring case and Turkish letters', async () => {
-    const { open, type, boxes } = await render();
+    const { open, type, labels, nameOf } = await render();
     await open();
     await type('UNAL');
-    expect(boxes().map((b) => b.textContent!.trim())).toEqual(['Ünal Bey']);
+    expect(labels().map(nameOf)).toEqual(['Ünal Bey']);
   });
 
   it('offers to create a tag that does not exist, and reports the name', async () => {

@@ -1,7 +1,10 @@
 import { Component, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { TranscriptSummary } from '@core/api/models';
 import { trFold } from '@core/format/tr-fold';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { Button } from 'primeng/button';
+import { Checkbox } from 'primeng/checkbox';
 import { InputText } from 'primeng/inputtext';
 import { Popover } from 'primeng/popover';
 
@@ -14,7 +17,7 @@ type TagState = 'true' | 'false' | 'mixed';
  */
 @Component({
   selector: 'app-tag-menu',
-  imports: [Popover, InputText],
+  imports: [Popover, InputText, Checkbox, Button, FormsModule],
   template: `
     <p-popover ariaLabel="Etiket seç" (onHide)="closed()">
       <div class="flex w-64 max-w-full flex-col gap-2" (keydown)="move($event)">
@@ -33,37 +36,28 @@ type TagState = 'true' | 'false' | 'mixed';
         @if (rows().length) {
           <div role="group" aria-label="Etiketler" class="flex max-h-60 flex-col overflow-y-auto">
             @for (tag of rows(); track tag.id) {
-              <button
-                type="button"
-                role="checkbox"
-                class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-surface-0 hover:bg-surface-800 focus-visible:bg-surface-800"
-                [attr.aria-checked]="tag.state"
-                (click)="choose(tag.id, tag.state)"
-              >
-                <span
-                  class="grid size-4 shrink-0 place-items-center rounded border"
-                  [class]="tag.state === 'false' ? 'border-surface-500' : 'border-primary bg-primary text-surface-950'"
-                  aria-hidden="true"
-                >
-                  @if (tag.state === 'true') {
-                    <i class="pi pi-check text-[10px]"></i>
-                  } @else if (tag.state === 'mixed') {
-                    <i class="pi pi-minus text-[10px]"></i>
-                  }
-                </span>
+              <!-- A checkbox per tag: checked on all of the selected recordings, indeterminate on some. -->
+              <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-surface-0 hover:bg-surface-800">
+                <p-checkbox
+                  [binary]="true"
+                  [ngModel]="tag.state === 'true'"
+                  [indeterminate]="tag.state === 'mixed'"
+                  [pt]="tag.pt"
+                  (onChange)="choose(tag.id, tag.state)"
+                />
                 <span class="min-w-0 flex-1 truncate">{{ tag.name }}</span>
-              </button>
+              </label>
             }
           </div>
         }
         @if (newName(); as name) {
-          <button
-            type="button"
-            class="rounded-lg px-2 py-1.5 text-left text-sm text-primary hover:bg-surface-800 focus-visible:bg-surface-800"
-            (click)="create.emit(name); text.set('')"
-          >
-            + "{{ name }}" etiketini oluştur ve ekle
-          </button>
+          <p-button
+            class="block"
+            [text]="true"
+            size="small"
+            [label]="'+ &quot;' + name + '&quot; etiketini oluştur ve ekle'"
+            (onClick)="create.emit(name); text.set('')"
+          />
         }
         @if (!rows().length && !newName()) {
           <p class="px-2 py-1.5 text-sm text-surface-400">Henüz etiket yok. Bir ad yazıp oluşturabilirsin.</p>
@@ -91,7 +85,8 @@ export class TagMenu {
     return this.catalog.catalog().tags.map((tag) => {
       const count = items.filter((item) => item.tagIds.includes(tag.id)).length;
       const state: TagState = count === 0 ? 'false' : count === items.length ? 'true' : 'mixed';
-      return { id: tag.id, name: tag.name, state };
+      // PrimeNG's checkbox draws the dash itself but does not tell assistive technology; the input's own `indeterminate` does.
+      return { id: tag.id, name: tag.name, state, pt: { input: { indeterminate: state === 'mixed' } } };
     });
   });
 
@@ -146,7 +141,7 @@ export class TagMenu {
     const entries = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('input, button'));
     const index = entries.indexOf(document.activeElement as HTMLElement);
     const last = entries.length - 1;
-    const inField = document.activeElement instanceof HTMLInputElement;
+    const inField = document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text';
     const keys: Record<string, number | null> = {
       ArrowDown: index >= last ? 0 : index + 1,
       ArrowUp: index <= 0 ? last : index - 1,

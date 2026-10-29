@@ -11,6 +11,7 @@ import { UndoService } from '@core/organizer/undo';
 import { UndoToast } from '@core/organizer/undo-toast';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { summary } from '../../testing/fixtures';
+import { tolerateJsdomStyleErrors } from '../../testing/jsdom-style';
 import { HistoryList } from './history-list';
 
 const CATALOG: OrganizerCatalog = {
@@ -27,6 +28,7 @@ const CATALOG: OrganizerCatalog = {
 class Host {}
 
 describe('HistoryList', () => {
+  tolerateJsdomStyleErrors();
   let http: HttpTestingController;
 
   beforeEach(() => {
@@ -284,7 +286,7 @@ describe('HistoryList', () => {
         const row = page.rows().find((r) => r.textContent!.includes(rowName))!;
         row.querySelector<HTMLButtonElement>('button[aria-label^="Rengi değiştir"]')!.click();
         await page.harness.fixture.whenStable();
-        const entry = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find((b) => b.textContent!.trim() === label)!;
+        const entry = Array.from(document.body.querySelectorAll<HTMLElement>('p-listbox li[role="option"]')).find((b) => b.textContent!.trim() === label)!;
         entry.click();
         await page.harness.fixture.whenStable();
         return page;
@@ -472,8 +474,8 @@ describe('HistoryList', () => {
           await vi.waitFor(() => http.expectOne('/api/transcripts').flush(next));
           await settle();
         };
-        const menuEntries = (selector: string) => Array.from(document.body.querySelectorAll<HTMLButtonElement>(selector));
-        const entry = (selector: string, label: string) => menuEntries(selector).find((b) => b.textContent!.trim() === label)!;
+        const menuEntries = (selector: string) => Array.from(document.body.querySelectorAll<HTMLElement>(selector));
+        const entry = (selector: string, label: string) => menuEntries(selector).find((b) => (b.closest('label') ?? b).textContent!.trim() === label)!;
         const press = (key: string, init: KeyboardEventInit = {}) => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...init }));
         return { ...page, tick, selectAll, count, list, settle, select, flushReload, menuEntries, entry, press };
       }
@@ -529,7 +531,7 @@ describe('HistoryList', () => {
 
         page.button('Renk')!.click();
         await page.settle();
-        page.entry('[role="menu"] button', 'Yapıldı').click();
+        page.entry('p-listbox li[role="option"]', 'Yapıldı').click();
         await page.settle();
         expect(http.expectOne(BULK).request.body).toEqual(bulkBody('yapildi', ['1', '3']));
         // Left unanswered on purpose: the test only needs to know who was sent.
@@ -643,11 +645,11 @@ describe('HistoryList', () => {
           await page.select('Ünal Bey 01');
           page.button('Renk')!.click();
           await page.settle();
-          expect(page.menuEntries('[role="menu"] button').length).toBeGreaterThan(0);
+          expect(page.menuEntries('p-listbox li[role="option"]').length).toBeGreaterThan(0);
 
           page.press('Escape');
           await page.settle();
-          await vi.waitFor(() => expect(page.menuEntries('[role="menu"] button')).toEqual([]));
+          await vi.waitFor(() => expect(page.menuEntries('p-listbox li[role="option"]')).toEqual([]));
           expect(page.count()).toBe('1 kayıt seçili');
 
           page.press('Escape');
@@ -692,7 +694,7 @@ describe('HistoryList', () => {
 
           page.button('Renk')!.click();
           await page.settle();
-          page.entry('[role="menu"] button', 'Yapıldı').click();
+          page.entry('p-listbox li[role="option"]', 'Yapıldı').click();
           await page.settle();
 
           const req = http.expectOne(BULK);
@@ -715,7 +717,7 @@ describe('HistoryList', () => {
           await page.select('Ünal Bey 01', 'Telefon');
           page.button('Renk')!.click();
           await page.settle();
-          page.entry('[role="menu"] button', 'Rengi kaldır').click();
+          page.entry('p-listbox li[role="option"]', 'Rengi kaldır').click();
           await page.settle();
           expect(http.expectOne(BULK).request.body).toEqual(bulkBody(null, ['1', '3']));
         });
@@ -726,14 +728,17 @@ describe('HistoryList', () => {
           page.button('Etiket')!.click();
           await page.settle();
         };
-        const box = (page: Awaited<ReturnType<typeof openList>>, name: string) => page.entry('[role="checkbox"]', name);
+        const box = (page: Awaited<ReturnType<typeof openList>>, name: string) =>
+          page.entry('p-checkbox', name).closest('label')!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+        /** What a screen reader gets: on all (true), on some (mixed), on none (false). */
+        const stateOf = (input: HTMLInputElement) => (input.indeterminate ? 'mixed' : String(input.checked));
         const WITH_UNAL = (id: string) => RECORDS.map((r) => (r.id === id ? { ...r, tagIds: ['unal'] } : r));
 
         it('shows a tag on only some of the selected as indeterminate', async () => {
           const page = await openList();
           await page.select('Ünal Bey 01', 'Toplantı');
           await openTags(page);
-          expect(box(page, 'Ünal Bey').getAttribute('aria-checked')).toBe('mixed');
+          expect(stateOf(box(page, 'Ünal Bey'))).toBe('mixed');
         });
 
         it('adds it to the ones that lack it only, announces it, and undo takes it away from those again', async () => {
@@ -750,7 +755,7 @@ describe('HistoryList', () => {
 
           expect(toastText(page.el)).toContain('1 kayda ‘Ünal Bey’ etiketi eklendi');
           expect(page.count()).toBe('2 kayıt seçili');
-          expect(box(page, 'Ünal Bey').getAttribute('aria-checked')).toBe('true');
+          expect(stateOf(box(page, 'Ünal Bey'))).toBe('true');
 
           page.button('Geri al')!.click();
           await page.settle();
@@ -764,7 +769,7 @@ describe('HistoryList', () => {
           const page = await openList('/', WITH_UNAL('2'));
           await page.select('Ünal Bey 01', 'Toplantı');
           await openTags(page);
-          expect(box(page, 'Ünal Bey').getAttribute('aria-checked')).toBe('true');
+          expect(stateOf(box(page, 'Ünal Bey'))).toBe('true');
 
           box(page, 'Ünal Bey').click();
           await page.settle();
