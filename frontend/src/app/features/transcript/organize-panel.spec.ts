@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
-import { MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { MultiSelect } from 'primeng/multiselect';
 import { summary } from '../../testing/fixtures';
 import { OrganizationDraft } from './organization-draft';
@@ -36,7 +36,7 @@ describe('OrganizePanel', () => {
     // jsdom has no matchMedia, which the PrimeNG overlay motion asks for when a panel opens.
     vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), MessageService],
+      providers: [provideHttpClient(), provideHttpClientTesting(), MessageService, ConfirmationService],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -241,5 +241,17 @@ describe('OrganizePanel', () => {
     await done;
 
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Etiket oluşturuldu, ancak liste yenilenemedi.' }));
+  });
+
+  it('opens the manage dialog from a link under the pickers', async () => {
+    const { el, fixture } = await render();
+    const link = Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Renkleri ve etiketleri yönet')!;
+
+    link.click();
+    fixture.detectChanges();
+    http.expectOne('/api/transcripts').flush([]);
+    await settle(fixture);
+
+    expect(document.body.querySelector('[role="dialog"]')!.textContent).toContain('Renkler');
   });
 });

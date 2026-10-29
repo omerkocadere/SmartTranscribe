@@ -191,6 +191,35 @@ describe('HistoryList', () => {
       flushCatalog();
     });
 
+    describe('manage dialog', () => {
+      beforeEach(() => {
+        // jsdom has no matchMedia, which the PrimeNG overlay motion asks for when a dialog opens.
+        vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
+      });
+      afterEach(() => vi.unstubAllGlobals());
+
+      /** Lets the dialog's animation frames run. Not whenStable(): an open request would keep it waiting. */
+      const settle = async (harness: { fixture: { detectChanges(): void } }) => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+        harness.fixture.detectChanges();
+      };
+
+      it('opens from the filter bar, and reloads the list once it is closed', async () => {
+        const { harness, button } = await open('/');
+
+        button('Renkleri ve etiketleri yönet')!.click();
+        await settle(harness);
+        // Opening asks for the recordings once, for the counts; the dialog is on screen.
+        http.expectOne('/api/transcripts').flush(RECORDS);
+        expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+
+        document.body.querySelector<HTMLElement>('.p-dialog-close-button')!.click();
+        await settle(harness);
+
+        http.expectOne('/api/transcripts').flush(RECORDS);
+      });
+    });
+
     it('sorts by the URL', async () => {
       const { rowNames } = await open('/?sira=eski');
       expect(rowNames()).toEqual(['Telefon', 'Toplantı', 'Ünal Bey 01']);

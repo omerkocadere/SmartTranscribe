@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, effect, ElementRef, inject, untracked, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, inject, signal, untracked, viewChild } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BulkDeleteResult, BulkOrganizeRequest, BulkOrganizeResult, isInProgress, OrganizerTag, TranscriptSummary } from '@core/api/models';
@@ -7,6 +7,7 @@ import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { UndoService } from '@core/organizer/undo';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { lastValueFrom } from 'rxjs';
+import { ManageDialog } from '../organizer/manage-dialog';
 import { BulkBar } from './bulk-bar';
 import { FilterBar } from './filter-bar';
 import { HistoryRow } from './history-row';
@@ -18,7 +19,7 @@ const ERROR_RETRY_MS = 5000;
 
 @Component({
   selector: 'app-history-list',
-  imports: [FilterBar, HistoryRow, BulkBar],
+  imports: [FilterBar, HistoryRow, BulkBar, ManageDialog],
   host: {
     class: 'block',
     // Room under the last row for the bulk bar, which is stuck to the bottom of the screen.
@@ -41,7 +42,7 @@ const ERROR_RETRY_MS = 5000;
       } @else if (!items().length) {
         <p class="rounded-2xl border border-surface-800 px-6 py-10 text-center text-surface-400">Henüz döküm yok. İlk kaydını yukarı bırak.</p>
       } @else {
-        <app-filter-bar [query]="query()" (queryChange)="setQuery($event)" [items]="items()" />
+        <app-filter-bar [query]="query()" (queryChange)="setQuery($event)" [items]="items()" (manage)="setManaging(true)" />
 
         @if (!shown().length) {
           <div class="rounded-2xl border border-surface-800 px-6 py-10 text-center">
@@ -97,6 +98,8 @@ const ERROR_RETRY_MS = 5000;
           (clear)="clearSelection()"
         />
       }
+
+      <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" />
     </section>
   `,
 })
@@ -131,6 +134,8 @@ export class HistoryList {
     const visible = new Set(this.shownIds());
     return this.selectedItems().filter((t) => !visible.has(t.id)).length;
   });
+  /** The manage dialog is open. */
+  protected readonly managing = signal(false);
   private readonly selectAllBox = viewChild<ElementRef<HTMLInputElement>>('selectAllBox');
 
   /** A bulk request that comes back after the list was left must not offer an undo of a page that is gone. */
@@ -163,6 +168,12 @@ export class HistoryList {
       const handle = setTimeout(() => this.list.reload(), failed ? ERROR_RETRY_MS : POLL_MS);
       onCleanup(() => clearTimeout(handle));
     });
+  }
+
+  /** Colors and tags changed in the dialog show on the rows once it is closed. */
+  protected setManaging(open: boolean): void {
+    this.managing.set(open);
+    if (!open) this.list.reload();
   }
 
   protected setQuery(query: ListQuery): void {

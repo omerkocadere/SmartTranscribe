@@ -1,0 +1,402 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ColorTone, OrganizerCatalog } from '@core/api/models';
+import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { TONES } from '@core/organizer/tones';
+import { ConfirmationService, MessageService } from 'primeng/api';
+import { summary } from '../../testing/fixtures';
+import { ManageDialog } from './manage-dialog';
+
+const CATALOG: OrganizerCatalog = {
+  colors: [
+    { id: 'onemli', name: 'Önemli', tone: 'red' },
+    { id: 'yapilacak', name: 'Yapılacak', tone: 'yellow' },
+    { id: 'yapildi', name: 'Yapıldı', tone: 'green' },
+  ],
+  tags: [
+    { id: 'zeynep', name: 'Zeynep' },
+    { id: 'is', name: 'İş' },
+    { id: 'ali', name: 'Ali' },
+  ],
+};
+
+@Component({ imports: [ManageDialog], template: '<app-manage-dialog [(visible)]="open" />' })
+class Host {
+  readonly open = signal(false);
+}
+
+describe('ManageDialog', () => {
+  let http: HttpTestingController;
+  let confirm: ConfirmationService;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // jsdom has no matchMedia, which the PrimeNG overlay motion asks for when a dialog opens.
+    vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), MessageService, ConfirmationService],
+    });
+    http = TestBed.inject(HttpTestingController);
+    confirm = TestBed.inject(ConfirmationService);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    http.verify();
+  });
+
+  /** Lets timers, microtasks and the dialog's animation frames run, then renders. */
+  async function settle(fixture: ComponentFixture<unknown>) {
+    await vi.advanceTimersByTimeAsync(50);
+    fixture.detectChanges();
+  }
+
+  /** Opens the dialog over the catalog and answers the recordings request the dialog makes for the usage counts. */
+  async function open(catalog: OrganizerCatalog = CATALOG, recordings = [summary('ready')]) {
+    const fixture = TestBed.createComponent(Host);
+    fixture.detectChanges();
+    const load = TestBed.inject(OrganizerCatalogStore).load();
+    http.expectOne('/api/organizer').flush(catalog);
+    await load;
+
+    fixture.componentInstance.open.set(true);
+    fixture.detectChanges();
+    http.expectOne('/api/transcripts').flush(recordings);
+    await settle(fixture);
+
+    const body = document.body;
+    const row = (label: string) => body.querySelector<HTMLElement>(`[data-row="${label}"]`)!;
+    const byLabel = (within: ParentNode, label: string) => within.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+    const button = (text: string) => Array.from(body.querySelectorAll('button')).find((b) => b.textContent!.trim() === text)!;
+    const nameField = (label: string) => row(label).querySelector<HTMLInputElement>('input')!;
+    return { fixture, body, row, byLabel, button, nameField };
+  }
+
+  /** A palette option is a PrimeNG toggle button (not a native button); it reports being disabled through this attribute. */
+  const toneDisabled = (option: HTMLElement) => option.getAttribute('data-p-disabled') === 'true';
+
+  /** Types into a name field and presses Enter. */
+  function rename(field: HTMLInputElement, value: string) {
+    field.value = value;
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  }
+
+  /** Answers the request the dialog is expected to make; the catalog reload that follows gets `after`. */
+  async function answer(fixture: ComponentFixture<unknown>, method: string, url: string, response: object | null, after?: OrganizerCatalog) {
+    const req: TestRequest = http.expectOne((r) => r.method === method && r.url === url);
+    req.flush(response);
+    if (after) {
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(after);
+    }
+    await settle(fixture);
+  }
+
+  it('lists the colors in catalog order and the tags by name', async () => {
+    const { body } = await open();
+
+    const rows = Array.from(body.querySelectorAll<HTMLElement>('[data-row]')).map((r) => r.dataset['row']);
+    expect(rows).toEqual(['Önemli', 'Yapılacak', 'Yapıldı', 'Ali', 'İş', 'Zeynep']);
+    expect(body.querySelector('[role="dialog"]')!.textContent).toContain('Renkleri ve etiketleri yönet');
+  });
+
+  it('shows how many recordings use each tag', async () => {
+    const { row } = await open(CATALOG, [
+      summary('ready', { id: 'a', tagIds: ['ali', 'is'] }),
+      summary('ready', { id: 'b', tagIds: ['ali'] }),
+    ]);
+
+    expect(row('Ali').textContent).toContain('2 kayıtta');
+    expect(row('İş').textContent).toContain('1 kayıtta');
+    expect(row('Zeynep').textContent).toContain('0 kayıtta');
+  });
+
+  describe('tone palette', () => {
+    it('disables a tone another color already uses', async () => {
+      const { row, byLabel } = await open();
+
+      expect(toneDisabled(byLabel(row('Yapılacak'), TONES.red.label))).toBe(true);
+      expect(toneDisabled(byLabel(row('Yapılacak'), TONES.orange.label))).toBe(false);
+      // Its own tone stays pressed and available.
+      expect(toneDisabled(byLabel(row('Yapılacak'), TONES.yellow.label))).toBe(false);
+      expect(byLabel(row('Yapılacak'), TONES.yellow.label).getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('changes the tone of a color', async () => {
+      const { fixture, row, byLabel } = await open();
+
+      byLabel(row('Yapılacak'), TONES.orange.label).click();
+      fixture.detectChanges();
+
+      const req = http.expectOne('/api/organizer/colors/yapilacak');
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ name: 'Yapılacak', tone: 'orange' });
+      req.flush({ id: 'yapilacak', name: 'Yapılacak', tone: 'orange' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush({ ...CATALOG, colors: [CATALOG.colors[0], { ...CATALOG.colors[1], tone: 'orange' }, CATALOG.colors[2]] });
+      await settle(fixture);
+
+      expect(byLabel(row('Yapılacak'), TONES.orange.label).getAttribute('aria-pressed')).toBe('true');
+      expect(toneDisabled(byLabel(row('Önemli'), TONES.orange.label))).toBe(true);
+    });
+
+    it('shows the old tone again and says why when the server refuses the change', async () => {
+      const { fixture, row, byLabel } = await open();
+
+      byLabel(row('Yapılacak'), TONES.orange.label).click();
+      fixture.detectChanges();
+      http.expectOne('/api/organizer/colors/yapilacak').flush({ detail: 'Bu ton başka bir renkte.' }, { status: 400, statusText: 'Bad Request' });
+      await settle(fixture);
+
+      expect(byLabel(row('Yapılacak'), TONES.yellow.label).getAttribute('aria-pressed')).toBe('true');
+      expect(byLabel(row('Yapılacak'), TONES.orange.label).getAttribute('aria-pressed')).toBe('false');
+      expect(row('Yapılacak').querySelector('[role="alert"]')!.textContent).toContain('Bu ton başka bir renkte.');
+    });
+  });
+
+  describe('renaming', () => {
+    it('saves a new name on Enter', async () => {
+      const { fixture, nameField } = await open();
+
+      rename(nameField('Önemli'), '  Acil  ');
+
+      const req = http.expectOne('/api/organizer/colors/onemli');
+      expect(req.request.body).toEqual({ name: 'Acil', tone: 'red' });
+      req.flush({ id: 'onemli', name: 'Acil', tone: 'red' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush({ ...CATALOG, colors: [{ ...CATALOG.colors[0], name: 'Acil' }, ...CATALOG.colors.slice(1)] });
+      await settle(fixture);
+    });
+
+    it('saves on blur, once', async () => {
+      const { fixture, nameField } = await open();
+      const field = nameField('Ali');
+
+      field.value = 'Ali Bey';
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      field.dispatchEvent(new Event('blur'));
+
+      const req = http.expectOne('/api/organizer/tags/ali');
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ name: 'Ali Bey' });
+      req.flush({ id: 'ali', name: 'Ali Bey' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(CATALOG);
+      await settle(fixture);
+    });
+
+    it('does not call the server when the name did not change', async () => {
+      const { nameField } = await open();
+      const field = nameField('Önemli');
+
+      field.dispatchEvent(new Event('blur'));
+      rename(field, 'Önemli');
+    });
+
+    it('puts the old name back and says why when the server refuses', async () => {
+      const { fixture, row, nameField } = await open();
+      const field = nameField('Önemli');
+
+      rename(field, 'Yapılacak');
+      http.expectOne('/api/organizer/colors/onemli').flush({ detail: 'Bu adda bir renk zaten var.' }, { status: 400, statusText: 'Bad Request' });
+      await settle(fixture);
+
+      expect(field.value).toBe('Önemli');
+      const alert = row('Önemli').querySelector('[role="alert"]')!;
+      expect(alert.textContent).toContain('Bu adda bir renk zaten var.');
+    });
+
+    it('puts the old name back without asking when the name is empty', async () => {
+      const { fixture, row, nameField } = await open();
+      const field = nameField('Önemli');
+
+      rename(field, '   ');
+      fixture.detectChanges();
+
+      expect(field.value).toBe('Önemli');
+      expect(row('Önemli').querySelector('[role="alert"]')!.textContent).toContain('Ad boş olamaz.');
+    });
+
+    it('reverts the field on Escape and keeps the dialog open', async () => {
+      const { fixture, body, nameField } = await open();
+      const field = nameField('Önemli');
+      field.value = 'Başka';
+
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle(fixture);
+
+      expect(field.value).toBe('Önemli');
+      expect(fixture.componentInstance.open()).toBe(true);
+      expect(body.querySelector('[role="dialog"]')).not.toBeNull();
+    });
+
+    it('says the list could not be refreshed when the change was saved but the reload failed', async () => {
+      const { fixture, row, nameField } = await open();
+      const field = nameField('Ali');
+
+      rename(field, 'Ali Bey');
+      http.expectOne('/api/organizer/tags/ali').flush({ id: 'ali', name: 'Ali Bey' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush('', { status: 500, statusText: 'Server Error' });
+      await settle(fixture);
+
+      expect(row('Ali').querySelector('[role="alert"]')!.textContent).toContain('Kaydedildi, ancak liste yenilenemedi.');
+      // The server has the new name, so the field keeps what the person typed.
+      expect(field.value).toBe('Ali Bey');
+    });
+  });
+
+  describe('order', () => {
+    it('moves a color down with the new order in the request', async () => {
+      const { fixture, row, byLabel } = await open();
+
+      byLabel(row('Önemli'), 'Aşağı taşı: Önemli').click();
+
+      const req = http.expectOne('/api/organizer/colors/order');
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ ids: ['yapilacak', 'onemli', 'yapildi'] });
+      req.flush(CATALOG);
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(CATALOG);
+      await settle(fixture);
+    });
+
+    it('cannot move the first color up or the last one down', async () => {
+      const { row, byLabel } = await open();
+
+      expect(byLabel(row('Önemli'), 'Yukarı taşı: Önemli').disabled).toBe(true);
+      expect(byLabel(row('Yapıldı'), 'Aşağı taşı: Yapıldı').disabled).toBe(true);
+      expect(byLabel(row('Yapılacak'), 'Yukarı taşı: Yapılacak').disabled).toBe(false);
+    });
+  });
+
+  describe('adding', () => {
+    it('adds a color with the first free tone and name, and focuses its name', async () => {
+      const { fixture, button, nameField } = await open({
+        colors: [...CATALOG.colors, { id: 'yeni-renk', name: 'Yeni renk', tone: 'orange' }],
+        tags: [],
+      });
+
+      button('+ Yeni renk').click();
+
+      const req = http.expectOne('/api/organizer/colors');
+      expect(req.request.method).toBe('POST');
+      // orange is taken, so lime; "Yeni renk" is taken, so the next number.
+      expect(req.request.body).toEqual({ name: 'Yeni renk 2', tone: 'lime' });
+      req.flush({ id: 'yeni-renk-2', name: 'Yeni renk 2', tone: 'lime' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush({
+        colors: [...CATALOG.colors, { id: 'yeni-renk', name: 'Yeni renk', tone: 'orange' }, { id: 'yeni-renk-2', name: 'Yeni renk 2', tone: 'lime' }],
+        tags: [],
+      });
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(nameField('Yeni renk 2'));
+    });
+
+    it('is disabled at 10 colors', async () => {
+      const tones = Object.keys(TONES) as ColorTone[];
+      const { button } = await open({ colors: tones.map((tone) => ({ id: tone, name: TONES[tone].label, tone })), tags: [] });
+
+      expect(button('+ Yeni renk').disabled).toBe(true);
+    });
+
+    it('adds a tag named "Yeni etiket", then "Yeni etiket 2", and focuses it', async () => {
+      const { fixture, button, nameField } = await open({ colors: [], tags: [{ id: 'yeni-etiket', name: 'Yeni etiket' }] });
+
+      button('+ Yeni etiket').click();
+
+      const req = http.expectOne('/api/organizer/tags');
+      expect(req.request.body).toEqual({ name: 'Yeni etiket 2' });
+      req.flush({ id: 'yeni-etiket-2', name: 'Yeni etiket 2' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush({
+        colors: [],
+        tags: [
+          { id: 'yeni-etiket', name: 'Yeni etiket' },
+          { id: 'yeni-etiket-2', name: 'Yeni etiket 2' },
+        ],
+      });
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(nameField('Yeni etiket 2'));
+    });
+  });
+
+  describe('deleting', () => {
+    it('asks first and names the number of recordings that use the color', async () => {
+      const { byLabel, row } = await open(CATALOG, [
+        summary('ready', { id: 'a', colorId: 'yapilacak' }),
+        summary('ready', { id: 'b', colorId: 'yapilacak' }),
+      ]);
+      const ask = vi.spyOn(confirm, 'confirm');
+
+      byLabel(row('Yapılacak'), 'Sil: Yapılacak').click();
+
+      expect(ask).toHaveBeenCalledOnce();
+      expect(ask.mock.calls[0][0].message).toBe('‘Yapılacak’ 2 kayıtta kullanılıyor. Kayıtlar silinmez, yalnızca bu renk kalkar.');
+      http.expectNone('/api/organizer/colors/yapilacak');
+    });
+
+    it('says so when nothing uses the tag, and deletes it once confirmed', async () => {
+      const { fixture, byLabel, row } = await open();
+      const ask = vi.spyOn(confirm, 'confirm');
+
+      byLabel(row('Zeynep'), 'Sil: Zeynep').click();
+
+      const options = ask.mock.calls[0][0];
+      expect(options.message).toBe('‘Zeynep’ hiçbir kayıtta kullanılmıyor.');
+      options.accept!();
+      await answer(fixture, 'DELETE', '/api/organizer/tags/zeynep', null, { ...CATALOG, tags: CATALOG.tags.slice(1) });
+    });
+
+    it('words a tag in use as a tag', async () => {
+      const { byLabel, row } = await open(CATALOG, [summary('ready', { tagIds: ['is'] })]);
+      const ask = vi.spyOn(confirm, 'confirm');
+
+      byLabel(row('İş'), 'Sil: İş').click();
+
+      expect(ask.mock.calls[0][0].message).toBe('‘İş’ 1 kayıtta kullanılıyor. Kayıtlar silinmez, yalnızca bu etiket kalkar.');
+    });
+
+    it('shows the server message under the row when the delete is refused', async () => {
+      const { fixture, byLabel, row } = await open();
+      const ask = vi.spyOn(confirm, 'confirm');
+
+      byLabel(row('Yapıldı'), 'Sil: Yapıldı').click();
+      ask.mock.calls[0][0].accept!();
+      http.expectOne('/api/organizer/colors/yapildi').flush({ detail: 'Silinemedi.' }, { status: 409, statusText: 'Conflict' });
+      await settle(fixture);
+
+      expect(row('Yapıldı').querySelector('[role="alert"]')!.textContent).toContain('Silinemedi.');
+    });
+  });
+
+  it('still asks before deleting, without a number, when the recordings could not be fetched', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.detectChanges();
+    const load = TestBed.inject(OrganizerCatalogStore).load();
+    http.expectOne('/api/organizer').flush(CATALOG);
+    await load;
+    fixture.componentInstance.open.set(true);
+    fixture.detectChanges();
+    http.expectOne('/api/transcripts').flush('', { status: 500, statusText: 'Server Error' });
+    await settle(fixture);
+    const ask = vi.spyOn(confirm, 'confirm');
+
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Sil: Ali"]')!.click();
+
+    expect(ask.mock.calls[0][0].message).toBe('‘Ali’ silinecek. Kayıtlar silinmez, yalnızca bu etiket kalkar.');
+    expect(document.body.querySelector('[data-row="Ali"]')!.textContent).not.toContain('kayıtta');
+  });
+
+  it('does not fetch anything while closed', () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.detectChanges();
+
+    http.expectNone('/api/transcripts');
+  });
+});

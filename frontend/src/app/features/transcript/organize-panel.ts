@@ -8,6 +8,7 @@ import { Button } from 'primeng/button';
 import { MultiSelect } from 'primeng/multiselect';
 import { Select } from 'primeng/select';
 import { Textarea } from 'primeng/textarea';
+import { ManageDialog } from '../organizer/manage-dialog';
 import { OrganizationDraft } from './organization-draft';
 
 const NOTE_MAX = 2000;
@@ -23,7 +24,7 @@ interface ColorOption {
 /** Color, tags and note of the open recording; works in every job status, so it sits under the header. */
 @Component({
   selector: 'app-organize-panel',
-  imports: [FormsModule, Select, MultiSelect, Textarea, Button],
+  imports: [FormsModule, Select, MultiSelect, Textarea, Button, ManageDialog],
   host: { class: 'block' },
   template: `
     <section aria-label="Düzenle" class="mb-6 rounded-2xl border border-surface-800 bg-surface-900/60 p-4">
@@ -107,6 +108,9 @@ interface ColorOption {
         </div>
       </div>
 
+      <p-button type="button" class="mt-2 block" label="Renkleri ve etiketleri yönet" severity="secondary" size="small" link (onClick)="managing.set(true)" />
+      <app-manage-dialog [(visible)]="managing" />
+
       <div class="mt-4 flex flex-col gap-1.5">
         <label for="org-note" class="text-xs text-surface-400">Not</label>
         <textarea
@@ -150,6 +154,8 @@ export class OrganizePanel {
   /** What is typed in the tag filter right now. */
   protected readonly typedTag = signal('');
   protected readonly creatingTag = signal(false);
+  /** The manage dialog is open. */
+  protected readonly managing = signal(false);
 
   protected readonly colorOptions = computed<ColorOption[]>(() => [
     { id: null, name: 'Yok', hex: null },
