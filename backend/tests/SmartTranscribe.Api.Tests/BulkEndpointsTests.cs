@@ -77,6 +77,7 @@ public sealed class BulkEndpointsTests(ApiFactory factory) : IClassFixture<ApiFa
             var result = await Body(resp);
             Assert.Equal([first, second, processing], IdsIn(result, "updated"));
             Assert.Empty(IdsIn(result, "notFound"));
+            Assert.Empty(IdsIn(result, "failed"));
             // Existing notes and unrelated tags stay; the second pass changes nothing (adding twice or removing a missing tag is no error).
             await AssertOrganization(first, done, [t3, t1], "birinci not");
             await AssertOrganization(second, done, [t3, t1], "ikinci not");
@@ -222,10 +223,55 @@ public sealed class BulkEndpointsTests(ApiFactory factory) : IClassFixture<ApiFa
         Assert.Equal([ready], IdsIn(result, "deleted"));
         Assert.Equal([transcribing], IdsIn(result, "skipped"));
         Assert.Equal([unknown], IdsIn(result, "notFound"));
+        Assert.Empty(IdsIn(result, "failed"));
         Assert.False(Directory.Exists(factory.Store.FolderOf(ready)));
         Assert.True(Directory.Exists(factory.Store.FolderOf(transcribing)));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/transcripts/{ready}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/transcripts/{transcribing}", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Bulk_organize_reports_a_locked_recording_as_failed_and_applies_the_rest()
+    {
+        var tag = await CreateTag("Kilitli-organize");
+        var locked = await SeedMeta();
+        var free = await SeedMeta();
+        await Organize(locked, null, [], "kilitli not");
+        var path = Path.Combine(factory.Store.FolderOf(locked), "organize.json");
+
+        // An exclusive handle outlasts the read retries, like antivirus or the indexer holding the file.
+        HttpResponseMessage resp;
+        await using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            resp = await BulkOrganize(new { ids = new[] { locked, free }, setColor = false, addTagIds = new[] { tag } });
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var result = await Body(resp);
+        Assert.Equal([free], IdsIn(result, "updated"));
+        Assert.Equal([locked], IdsIn(result, "failed"));
+        Assert.Empty(IdsIn(result, "notFound"));
+        await AssertOrganization(free, null, [tag], "");
+        await AssertOrganization(locked, null, [], "kilitli not");
+    }
+
+    [Fact]
+    public async Task Bulk_delete_reports_a_locked_recording_as_failed_and_deletes_the_rest()
+    {
+        var locked = await SeedMeta();
+        var free = await SeedMeta();
+        var lockedFile = Path.Combine(factory.Store.FolderOf(locked), "upload.m4a");
+
+        HttpResponseMessage resp;
+        await using (new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            resp = await BulkDelete(locked, free);
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var result = await Body(resp);
+        Assert.Equal([free], IdsIn(result, "deleted"));
+        Assert.Equal([locked], IdsIn(result, "failed"));
+        Assert.Empty(IdsIn(result, "skipped"));
+        Assert.Empty(IdsIn(result, "notFound"));
+        Assert.False(Directory.Exists(factory.Store.FolderOf(free)));
+        Assert.True(Directory.Exists(factory.Store.FolderOf(locked)));
     }
 
     [Fact]

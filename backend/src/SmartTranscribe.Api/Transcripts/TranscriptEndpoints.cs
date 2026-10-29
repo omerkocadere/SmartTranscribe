@@ -63,12 +63,14 @@ public sealed record OrganizationUpdate(string? ColorId, List<string>? TagIds, s
 public sealed record BulkOrganizeRequest(List<Guid> Ids, bool SetColor, string? ColorId, List<string>? AddTagIds, List<string>? RemoveTagIds);
 
 /// <param name="NotFound">Ids that match no recording, including ones deleted while the request ran.</param>
-public sealed record BulkOrganizeResult(IReadOnlyList<Guid> Updated, IReadOnlyList<Guid> NotFound);
+/// <param name="Failed">Recordings whose files could not be read or written (locked, no access); they are unchanged and a repeat may succeed.</param>
+public sealed record BulkOrganizeResult(IReadOnlyList<Guid> Updated, IReadOnlyList<Guid> NotFound, IReadOnlyList<Guid> Failed);
 
 public sealed record BulkDeleteRequest(List<Guid> Ids);
 
 /// <param name="Skipped">Recordings still being processed; they are left untouched.</param>
-public sealed record BulkDeleteResult(IReadOnlyList<Guid> Deleted, IReadOnlyList<Guid> Skipped, IReadOnlyList<Guid> NotFound);
+/// <param name="Failed">Recordings whose folder could not be removed (a file in it is locked); a repeat may succeed.</param>
+public sealed record BulkDeleteResult(IReadOnlyList<Guid> Deleted, IReadOnlyList<Guid> Skipped, IReadOnlyList<Guid> NotFound, IReadOnlyList<Guid> Failed);
 
 public static class TranscriptEndpoints
 {
@@ -235,8 +237,10 @@ public static class TranscriptEndpoints
     /// <summary>
     /// One request for the whole selection. The catalog is checked once, before any recording is touched, so a bad id fails
     /// the request as a whole; after that each recording is updated on its own and is idempotent, so a repeat is safe.
+    /// A recording that cannot be read or written right now is reported in <see cref="BulkOrganizeResult.Failed"/> and the rest still go through.
     /// </summary>
-    private static async Task<IResult> BulkOrganizeAsync(BulkOrganizeRequest request, TranscriptStore store, OrganizerStore organizer, CancellationToken ct)
+    private static async Task<IResult> BulkOrganizeAsync(
+        BulkOrganizeRequest request, TranscriptStore store, OrganizerStore organizer, ILoggerFactory loggers, CancellationToken ct)
     {
         var ids = (request.Ids ?? []).Distinct().ToList();
         if (ids.Count == 0) return Problem(StatusCodes.Status400BadRequest, "Kayıt seçilmedi.");
@@ -249,16 +253,17 @@ public static class TranscriptEndpoints
 
         var updated = new List<Guid>();
         var notFound = new List<Guid>();
+        var failed = new List<Guid>();
         foreach (var id in ids)
         {
-            if (await store.GetMetaAsync(id, ct) is null)
-            {
-                notFound.Add(id);
-                continue;
-            }
-
             try
             {
+                if (await store.GetMetaAsync(id, ct) is null)
+                {
+                    notFound.Add(id);
+                    continue;
+                }
+
                 await organizer.UpdateAsync(id, org => org with
                 {
                     ColorId = request.SetColor ? colorId : org.ColorId,
@@ -272,11 +277,17 @@ public static class TranscriptEndpoints
                 // Deleted between the check above and the write.
                 notFound.Add(id);
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                loggers.CreateLogger(nameof(TranscriptEndpoints)).LogWarning(ex, "Bulk organize could not update recording {Id}", id);
+                failed.Add(id);
+            }
         }
-        return Results.Ok(new BulkOrganizeResult(updated, notFound));
+        return Results.Ok(new BulkOrganizeResult(updated, notFound, failed));
     }
 
-    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest request, TranscriptStore store, CancellationToken ct)
+    /// <summary>Like <see cref="BulkOrganizeAsync"/>, one recording whose folder cannot be removed does not stop the others.</summary>
+    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest request, TranscriptStore store, ILoggerFactory loggers, CancellationToken ct)
     {
         var ids = (request.Ids ?? []).Distinct().ToList();
         if (ids.Count == 0) return Problem(StatusCodes.Status400BadRequest, "Kayıt seçilmedi.");
@@ -284,17 +295,30 @@ public static class TranscriptEndpoints
         var deleted = new List<Guid>();
         var skipped = new List<Guid>();
         var notFound = new List<Guid>();
+        var failed = new List<Guid>();
         foreach (var id in ids)
         {
-            if (await store.GetMetaAsync(id, ct) is not { } meta) notFound.Add(id);
-            else if (IsProcessing(meta)) skipped.Add(id);
-            else
+            try
             {
-                await store.DeleteAsync(id, ct);
-                deleted.Add(id);
+                if (await store.GetMetaAsync(id, ct) is not { } meta) notFound.Add(id);
+                else if (IsProcessing(meta)) skipped.Add(id);
+                else
+                {
+                    await store.DeleteAsync(id, ct);
+                    deleted.Add(id);
+                }
+            }
+            catch (DirectoryNotFoundException)
+            {
+                notFound.Add(id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                loggers.CreateLogger(nameof(TranscriptEndpoints)).LogWarning(ex, "Bulk delete could not remove recording {Id}", id);
+                failed.Add(id);
             }
         }
-        return Results.Ok(new BulkDeleteResult(deleted, skipped, notFound));
+        return Results.Ok(new BulkDeleteResult(deleted, skipped, notFound, failed));
     }
 
     private static async Task<IResult> RetryAsync(
