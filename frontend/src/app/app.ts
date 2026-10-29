@@ -24,7 +24,7 @@ import { Toast } from 'primeng/toast';
         >
       </nav>
       @if (health.hasValue()) {
-        <span class="flex items-center gap-2 rounded-full border border-surface-800 px-3 py-1 text-xs text-surface-400">
+        <span class="flex items-center gap-2 rounded-full border border-surface-800 px-3 py-1 text-sm text-surface-400">
           <span
             class="size-1.5 rounded-full"
             [class.bg-emerald-400]="health.value().azureConfigured"

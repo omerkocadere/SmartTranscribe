@@ -41,7 +41,7 @@ export function formatBytes(bytes: number): string {
             </span>
             <div class="min-w-0 flex-1">
               <p class="truncate text-lg font-medium text-surface-0">{{ f.name }}</p>
-              <p class="mt-1 flex flex-wrap gap-x-3 font-mono text-xs text-surface-400">
+              <p class="mt-1 flex flex-wrap gap-x-3 font-mono text-sm text-surface-400">
                 <span>
                   <i class="pi pi-clock mr-1 text-[0.65rem]" aria-hidden="true"></i>
                   <span class="sr-only">Süre: </span>{{ durationLabel() }}
@@ -63,7 +63,7 @@ export function formatBytes(bytes: number): string {
           @if (progress() !== null) {
             <div class="mt-4" aria-live="polite">
               <p-progressbar [value]="progress()!" [showValue]="false" styleClass="h-2" />
-              <span class="mt-2 block font-mono text-xs text-surface-400">Yükleniyor… %{{ progress() }}</span>
+              <span class="mt-2 block font-mono text-sm text-surface-400">Yükleniyor… %{{ progress() }}</span>
             </div>
           }
 
@@ -104,7 +104,7 @@ export function formatBytes(bytes: number): string {
 
       <div class="grid gap-5 px-4 pt-5 pb-4 md:grid-cols-[auto_auto_1fr] md:items-start">
         <div class="flex flex-col gap-2">
-          <span id="diar-label" class="text-xs font-medium tracking-wide text-surface-400 uppercase">Kişi ayrımı</span>
+          <span id="diar-label" class="text-sm font-medium tracking-wide text-surface-400 uppercase">Kişi ayrımı</span>
           <div class="flex h-10 items-center gap-3">
             <p-toggleswitch [(ngModel)]="diarization" ariaLabelledBy="diar-label" />
             <span class="text-sm text-surface-300">{{ diarization() ? 'Açık' : 'Kapalı' }}</span>
@@ -112,7 +112,7 @@ export function formatBytes(bytes: number): string {
         </div>
 
         <div class="flex flex-col gap-2">
-          <span id="style-label" class="text-xs font-medium tracking-wide text-surface-400 uppercase">Metin stili</span>
+          <span id="style-label" class="text-sm font-medium tracking-wide text-surface-400 uppercase">Metin stili</span>
           <p-selectbutton
             [options]="styles"
             optionLabel="label"
@@ -124,7 +124,7 @@ export function formatBytes(bytes: number): string {
         </div>
 
         <div class="flex flex-col gap-2">
-          <label for="phrases" class="text-xs font-medium tracking-wide text-surface-400 uppercase">İsimler ve terimler</label>
+          <label for="phrases" class="text-sm font-medium tracking-wide text-surface-400 uppercase">İsimler ve terimler</label>
           <textarea
             id="phrases"
             pTextarea
@@ -134,7 +134,7 @@ export function formatBytes(bytes: number): string {
             placeholder="Ünal Bey, Eli, KuyumSmart"
             [(ngModel)]="phrases"
           ></textarea>
-          <span class="text-xs text-surface-500">Özel isimleri doğru yazması için ipucu. Virgülle ayır.</span>
+          <span class="text-sm text-surface-500">Özel isimleri doğru yazması için ipucu. Virgülle ayır.</span>
         </div>
       </div>
 
@@ -148,7 +148,7 @@ export function formatBytes(bytes: number): string {
           (onClick)="start()"
         />
         @if (blocker(); as reason) {
-          <p class="mt-2 text-center text-xs text-surface-500">{{ reason }}</p>
+          <p class="mt-2 text-center text-sm text-surface-500">{{ reason }}</p>
         }
       </div>
     </section>

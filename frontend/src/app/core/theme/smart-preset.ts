@@ -9,6 +9,9 @@ import Aura from '@primeuix/themes/aura';
  */
 export const SmartPreset = definePreset(Aura, {
   semantic: {
+    // Aura's small fields and buttons (size="small") have 0.75rem text; the smallest text in the app is text-sm (0.875rem).
+    // They keep their smaller padding.
+    formField: { sm: { fontSize: '0.875rem' } },
     primary: {
       50: '{orange.50}',
       100: '{orange.100}',
@@ -45,6 +48,22 @@ export const SmartPreset = definePreset(Aura, {
           hoverColor: '{primary.300}',
           activeColor: '{primary.200}',
         },
+      },
+    },
+  },
+  components: {
+    // No text in the app is smaller than text-sm (0.875rem); Aura's tags (status, "#" tags) are 0.75rem.
+    tag: { root: { fontSize: '0.875rem' } },
+    // Aura's tooltip is 0.75rem text in a 12.5rem box: too small to read a note. Readable text, room for a paragraph, and a
+    // surface that stands off the near-black page (white on stone-800 is about 15:1) with a thin ring around it.
+    tooltip: {
+      root: {
+        fontSize: '1rem',
+        maxWidth: '32rem',
+        padding: '0.625rem 0.875rem',
+        background: '{surface.800}',
+        color: '{surface.0}',
+        shadow: '0 0 0 1px {surface.600}, 0 4px 12px rgb(0 0 0 / 0.4)',
       },
     },
   },

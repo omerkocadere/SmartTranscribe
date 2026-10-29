@@ -36,7 +36,7 @@ const NO_MOTION = 'animate-none!';
   template: `
     <!-- Back to the list as it was left: same filters, search, sort and page. -->
     <a [routerLink]="backLink()" class="mb-6 inline-flex items-center gap-2 text-sm text-surface-400 no-underline hover:text-primary">
-      <i class="pi pi-arrow-left text-xs" aria-hidden="true"></i> {{ backLabel() }}
+      <i class="pi pi-arrow-left text-sm" aria-hidden="true"></i> {{ backLabel() }}
     </a>
 
     @if (state.loadError() && !state.detail()) {
@@ -47,7 +47,7 @@ const NO_MOTION = 'animate-none!';
       <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div class="min-w-0">
           <h1 class="truncate font-display text-4xl text-surface-0 md:text-5xl">{{ d.name }}</h1>
-          <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-surface-500">
+          <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm text-surface-500">
             <span>{{ d.createdAt | date: 'dd.MM.yyyy HH:mm' }}</span>
             @if (d.durationSeconds !== null) {
               <span>· {{ clock(d.durationSeconds * 1000) }}</span>
@@ -62,16 +62,16 @@ const NO_MOTION = 'animate-none!';
 
         @if (d.status === 'ready') {
           <div class="flex items-center gap-4">
-          <span class="flex items-center gap-1.5 text-xs" aria-live="polite" [class]="saveClass()">
+          <span class="flex items-center gap-1.5 text-sm" aria-live="polite" [class]="saveClass()">
             @switch (state.saveState()) {
               @case ('pending') { <i class="pi pi-circle-fill text-[0.4rem]" aria-hidden="true"></i> Değişiklik var }
-              @case ('saving') { <i class="pi pi-spin pi-spinner text-xs" aria-hidden="true"></i> Kaydediliyor… }
-              @case ('saved') { <i class="pi pi-check text-xs" aria-hidden="true"></i> Kaydedildi }
-              @case ('error') { <i class="pi pi-exclamation-circle text-xs" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
+              @case ('saving') { <i class="pi pi-spin pi-spinner text-sm" aria-hidden="true"></i> Kaydediliyor… }
+              @case ('saved') { <i class="pi pi-check text-sm" aria-hidden="true"></i> Kaydedildi }
+              @case ('error') { <i class="pi pi-exclamation-circle text-sm" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
             }
           </span>
           <nav aria-label="Dışa aktar" class="flex items-center gap-1 rounded-xl border border-surface-800 bg-surface-900/60 p-1">
-            <span class="px-2 text-xs text-surface-500">İndir</span>
+            <span class="px-2 text-sm text-surface-500">İndir</span>
             @for (f of formats; track f.value) {
               <a
                 class="rounded-lg px-3 py-1.5 text-sm font-medium text-surface-200 no-underline hover:bg-surface-800 hover:text-primary"
@@ -87,7 +87,7 @@ const NO_MOTION = 'animate-none!';
 
       @if (state.connectionLost()) {
         <p class="mb-4 flex items-center gap-2 text-sm text-amber-200" role="status">
-          <i class="pi pi-wifi text-xs" aria-hidden="true"></i> Sunucuya ulaşılamıyor, tekrar deneniyor…
+          <i class="pi pi-wifi text-sm" aria-hidden="true"></i> Sunucuya ulaşılamıyor, tekrar deneniyor…
         </p>
       }
 
@@ -143,7 +143,7 @@ const NO_MOTION = 'animate-none!';
             <aside class="flex flex-col gap-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:-mx-1 lg:self-start lg:overflow-y-auto lg:px-1">
               <app-organize-panel />
               <app-speaker-panel />
-              <p class="px-1 text-xs text-surface-500">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
+              <p class="px-1 text-sm text-surface-500">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
             </aside>
           </div>
         } @else {

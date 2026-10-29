@@ -10,11 +10,11 @@ import { TranscriptState } from './transcript-state';
   template: `
     <section aria-labelledby="speakers-title" class="rounded-2xl border border-surface-800 bg-surface-900/60 p-4">
       <h2 id="speakers-title" class="mb-1 font-display text-2xl text-surface-0">Konuşmacılar</h2>
-      <p class="mb-4 text-xs text-surface-500">İsim ver; tüm metin anında güncellenir. İki konuşmacıya aynı ismi verirsen tek kişi gibi görünürler.</p>
+      <p class="mb-4 text-sm text-surface-500">İsim ver; tüm metin anında güncellenir. İki konuşmacıya aynı ismi verirsen tek kişi gibi görünürler.</p>
       <ul class="flex flex-col gap-3">
         @for (s of rows(); track s.key) {
           <li>
-            <label class="mb-1 flex items-center gap-2 text-xs text-surface-500" [for]="'sp-' + s.key">
+            <label class="mb-1 flex items-center gap-2 text-sm text-surface-500" [for]="'sp-' + s.key">
               <span class="size-2 rounded-full" [style.background]="s.color" aria-hidden="true"></span>
               {{ s.key }} · {{ s.count }} blok
             </label>

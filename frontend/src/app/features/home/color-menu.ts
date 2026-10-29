@@ -33,7 +33,7 @@ const REMOVE = '';
         <ng-template #item let-option>
           @if (option.id === remove) {
             <span class="flex items-center gap-2 text-surface-300">
-              <i class="pi pi-times size-3 shrink-0 text-xs" aria-hidden="true"></i>
+              <i class="pi pi-times size-3 shrink-0 text-sm" aria-hidden="true"></i>
               {{ option.name }}
             </span>
           } @else {

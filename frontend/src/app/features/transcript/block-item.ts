@@ -31,14 +31,13 @@ export interface SpeakerOption {
         size="small"
         severity="secondary"
         [ariaLabel]="'Kayda ' + clock() + ' anından itibaren dinle'"
-        [pt]="{ root: { class: 'p-0 font-mono text-xs' } }"
+        [pt]="{ root: { class: 'p-0 font-mono text-sm' } }"
         (onClick)="seek.emit(block().startMs)"
       />
       <div class="min-w-0">
         @if (editable()) {
           <p-select
-            class="mb-0.5 -ml-1 text-xs font-semibold tracking-wide uppercase"
-            size="small"
+            class="mb-0.5 -ml-1 text-sm font-semibold tracking-wide uppercase"
             [style]="{ '--p-select-color': color(), '--p-select-border-color': 'transparent', '--p-select-background': 'transparent', '--p-select-shadow': 'none' }"
             [options]="speakers()"
             optionLabel="name"
@@ -48,7 +47,7 @@ export interface SpeakerOption {
             (onChange)="speakerChange.emit($event.value)"
           />
         } @else {
-          <div class="mb-0.5 text-xs font-semibold tracking-wide uppercase" [style.color]="color()">{{ name() }}</div>
+          <div class="mb-0.5 text-sm font-semibold tracking-wide uppercase" [style.color]="color()">{{ name() }}</div>
         }
 
         @if (editable()) {

@@ -87,7 +87,6 @@ function freeName(base: string, taken: string[]): string {
                   <input
                     #field
                     pInputText
-                    pSize="small"
                     class="w-40"
                     [id]="'manage-color-' + row.color.id"
                     aria-label="Renk adı"
@@ -98,7 +97,7 @@ function freeName(base: string, taken: string[]): string {
                     (blur)="renameColor(row.color, field)"
                   />
                   @if (errors()['c:' + row.color.id]; as message) {
-                    <p role="alert" class="mt-1 text-xs text-red-300">{{ message }}</p>
+                    <p role="alert" class="mt-1 text-sm text-red-300">{{ message }}</p>
                   }
                 </td>
                 <td class="align-top">
@@ -159,7 +158,7 @@ function freeName(base: string, taken: string[]): string {
             </ng-template>
           </p-table>
           @if (errors()['colors']; as message) {
-            <p role="alert" class="mt-2 text-xs text-red-300">{{ message }}</p>
+            <p role="alert" class="mt-2 text-sm text-red-300">{{ message }}</p>
           }
           <p-button
             type="button"
@@ -190,7 +189,6 @@ function freeName(base: string, taken: string[]): string {
                     <input
                       #field
                       pInputText
-                      pSize="small"
                       class="w-full"
                       [id]="'manage-tag-' + row.tag.id"
                       aria-label="Etiket adı"
@@ -201,10 +199,10 @@ function freeName(base: string, taken: string[]): string {
                       (blur)="renameTag(row.tag, field)"
                     />
                     @if (errors()['t:' + row.tag.id]; as message) {
-                      <p role="alert" class="mt-1 text-xs text-red-300">{{ message }}</p>
+                      <p role="alert" class="mt-1 text-sm text-red-300">{{ message }}</p>
                     }
                   </td>
-                  <td class="align-top text-xs whitespace-nowrap text-surface-400">
+                  <td class="align-top text-sm whitespace-nowrap text-surface-400">
                     @if (row.uses !== null) {
                       {{ row.uses }} kayıtta
                     }
@@ -228,7 +226,7 @@ function freeName(base: string, taken: string[]): string {
             <p class="text-sm text-surface-400">Henüz etiket yok.</p>
           }
           @if (errors()['tags']; as message) {
-            <p role="alert" class="mt-2 text-xs text-red-300">{{ message }}</p>
+            <p role="alert" class="mt-2 text-sm text-red-300">{{ message }}</p>
           }
           <p-button type="button" class="mt-3 block" label="+ Yeni etiket" severity="secondary" size="small" outlined (onClick)="addTag()" />
         </section>

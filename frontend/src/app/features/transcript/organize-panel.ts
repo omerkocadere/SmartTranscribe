@@ -31,11 +31,10 @@ interface ColorOption {
 
       <div class="flex flex-col gap-3">
         <div class="flex min-w-0 flex-col gap-1">
-          <label for="org-color" class="text-xs text-surface-400">Renk</label>
+          <label for="org-color" class="text-sm text-surface-400">Renk</label>
           <p-select
             inputId="org-color"
             ariaLabel="Renk"
-            size="small"
             [options]="colorOptions()"
             optionLabel="name"
             optionValue="id"
@@ -73,10 +72,9 @@ interface ColorOption {
         </div>
 
         <div class="flex min-w-0 flex-col gap-1">
-          <label for="org-tags" class="text-xs text-surface-400">Etiketler</label>
+          <label for="org-tags" class="text-sm text-surface-400">Etiketler</label>
           <p-multiselect
             inputId="org-tags"
-            size="small"
             [options]="catalog.catalog().tags"
             optionLabel="name"
             optionValue="id"
@@ -114,12 +112,11 @@ interface ColorOption {
 
         <div #noteActions class="flex flex-col items-start gap-1">
           @if (editing()) {
-            <label for="org-note" class="text-xs text-surface-400">Not</label>
+            <label for="org-note" class="text-sm text-surface-400">Not</label>
             <!-- Saved as it is typed (800 ms after the last key); Tamam or Esc only closes the editor. -->
             <textarea
               #noteField
               pTextarea
-              pSize="small"
               id="org-note"
               aria-label="Not"
               class="w-full"
@@ -132,7 +129,7 @@ interface ColorOption {
               [attr.aria-describedby]="remaining() < counterFrom ? 'org-note-left' : null"
             ></textarea>
             <div data-note-actions class="flex w-full items-center justify-between gap-2">
-              <span id="org-note-left" class="text-xs text-surface-400">
+              <span id="org-note-left" class="text-sm text-surface-400">
                 @if (remaining() < counterFrom) {
                   {{ remaining() }} karakter kaldı
                 }
@@ -140,7 +137,7 @@ interface ColorOption {
               <p-button type="button" label="Tamam" size="small" text (onClick)="closeNote(true)" />
             </div>
           } @else if (draft.value().note) {
-            <span class="text-xs text-surface-400">Not</span>
+            <span class="text-sm text-surface-400">Not</span>
             <p data-note-text class="w-full text-sm break-words whitespace-pre-line text-surface-100">{{ draft.value().note }}</p>
             <div data-note-actions class="flex w-full justify-end">
               <p-button type="button" icon="pi pi-pencil" label="Düzenle" ariaLabel="Notu düzenle" size="small" text (onClick)="openNote()" />
@@ -154,12 +151,12 @@ interface ColorOption {
       </div>
 
       <div class="mt-2">
-        <span class="flex items-center gap-1.5 text-xs" aria-live="polite" [class]="saveClass()">
+        <span class="flex items-center gap-1.5 text-sm" aria-live="polite" [class]="saveClass()">
           @switch (draft.saveState()) {
             @case ('pending') { <i class="pi pi-circle-fill text-[0.4rem]" aria-hidden="true"></i> Değişiklik var }
-            @case ('saving') { <i class="pi pi-spin pi-spinner text-xs" aria-hidden="true"></i> Kaydediliyor… }
-            @case ('saved') { <i class="pi pi-check text-xs" aria-hidden="true"></i> Kaydedildi }
-            @case ('error') { <i class="pi pi-exclamation-circle text-xs" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
+            @case ('saving') { <i class="pi pi-spin pi-spinner text-sm" aria-hidden="true"></i> Kaydediliyor… }
+            @case ('saved') { <i class="pi pi-check text-sm" aria-hidden="true"></i> Kaydedildi }
+            @case ('error') { <i class="pi pi-exclamation-circle text-sm" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
           }
         </span>
       </div>

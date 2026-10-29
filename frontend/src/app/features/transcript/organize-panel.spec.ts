@@ -93,7 +93,7 @@ describe('OrganizePanel', () => {
     expect(note.disabled).toBe(false);
   });
 
-  it('is a small card headed and named "Düzenleme" with small, named controls', async () => {
+  it('is a small card headed and named "Düzenleme" with named controls of the default size', async () => {
     const { el } = await render();
 
     expect(el.querySelector('h2')!.textContent!.trim()).toBe('Düzenleme');
@@ -101,8 +101,9 @@ describe('OrganizePanel', () => {
     expect(el.querySelector('section')!.hasAttribute('aria-label')).toBe(false);
     // Named after what it is, not after the color it shows.
     expect(el.querySelector('p-select [role="combobox"]')!.getAttribute('aria-label')).toBe('Renk');
-    expect(el.querySelector('p-select')!.classList).toContain('p-select-sm');
-    expect(el.querySelector('p-multiselect')!.classList).toContain('p-multiselect-sm');
+    // The default size: PrimeNG's small fields are 0.75rem text, below the smallest text in the app (text-sm).
+    expect(el.querySelector('p-select')!.classList).not.toContain('p-select-sm');
+    expect(el.querySelector('p-multiselect')!.classList).not.toContain('p-multiselect-sm');
   });
 
   it('an empty note is only a "+ Not ekle" button; clicking it opens the field and focuses it', async () => {
@@ -117,6 +118,9 @@ describe('OrganizePanel', () => {
 
     expect(note().getAttribute('aria-label')).toBe('Not');
     expect(note().rows).toBe(2);
+    // Typed text as big as the note read as text: the default size, not PrimeNG's small one.
+    expect(note().className).not.toContain('p-textarea-sm');
+    expect(note().hasAttribute('psize')).toBe(false);
     expect(document.activeElement).toBe(note());
     expect(addNote()).toBeUndefined();
     expect(el.textContent).not.toContain('+ Not ekle');

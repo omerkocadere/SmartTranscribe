@@ -104,7 +104,7 @@ interface Row {
       <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <app-search-field [query]="query()" (queryChange)="setQuery($event)" />
         @if (filtered()) {
-          <span class="font-mono text-xs text-surface-400" aria-live="polite">{{ items().length }} kayıttan {{ shown().length }} tanesi gösteriliyor</span>
+          <span class="font-mono text-sm text-surface-400" aria-live="polite">{{ items().length }} kayıttan {{ shown().length }} tanesi gösteriliyor</span>
           @if (shown().length) {
             <p-button label="Filtreleri temizle" size="small" [link]="true" (onClick)="clearFilters()" />
           }
@@ -191,7 +191,7 @@ interface Row {
                             <span class="size-3 shrink-0 rounded-full" [style.background]="option.hex" aria-hidden="true"></span>
                           }
                           <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
-                          <span class="font-mono text-xs text-surface-400">{{ option.count }}</span>
+                          <span class="font-mono text-sm text-surface-400">{{ option.count }}</span>
                         </span>
                       </ng-template>
                     </p-listbox>
@@ -239,7 +239,7 @@ interface Row {
                       <ng-template #item let-option>
                         <span class="flex min-w-0 flex-1 items-center gap-2">
                           <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
-                          <span class="font-mono text-xs text-surface-400">{{ option.count }}</span>
+                          <span class="font-mono text-sm text-surface-400">{{ option.count }}</span>
                         </span>
                       </ng-template>
                     </p-listbox>
@@ -311,9 +311,9 @@ interface Row {
                 </span>
               }
             </td>
-            <td class="font-mono text-xs whitespace-nowrap text-surface-300">{{ row.date }}</td>
+            <td class="font-mono text-sm whitespace-nowrap text-surface-300">{{ row.date }}</td>
             @if (!compact()) {
-              <td class="font-mono text-xs text-surface-300">{{ row.duration ?? '—' }}</td>
+              <td class="font-mono text-sm text-surface-300">{{ row.duration ?? '—' }}</td>
             }
             <td>
               @if (row.item.note) {

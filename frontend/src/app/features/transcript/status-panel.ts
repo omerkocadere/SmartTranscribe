@@ -38,7 +38,7 @@ const STEPS: JobStatus[] = ['queued', 'converting', 'transcribing', 'ready'];
           @for (step of steps; track step; let i = $index) {
             <li class="flex items-center gap-3">
               <span
-                class="grid size-7 shrink-0 place-items-center rounded-full border text-xs"
+                class="grid size-7 shrink-0 place-items-center rounded-full border text-sm"
                 [class.border-primary]="i <= currentIndex()"
                 [class.text-primary]="i <= currentIndex()"
                 [class.border-surface-700]="i > currentIndex()"
@@ -55,7 +55,7 @@ const STEPS: JobStatus[] = ['queued', 'converting', 'transcribing', 'ready'];
               <span class="text-sm" [class.text-surface-0]="i === currentIndex()" [class.text-surface-500]="i !== currentIndex()">
                 {{ labels[step] }}
                 @if (step === 'transcribing' && d.status === 'transcribing' && d.partsTotal > 1) {
-                  <span class="font-mono text-xs text-primary">{{ d.partsDone }}/{{ d.partsTotal }}</span>
+                  <span class="font-mono text-sm text-primary">{{ d.partsDone }}/{{ d.partsTotal }}</span>
                 }
               </span>
             </li>

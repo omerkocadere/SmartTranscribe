@@ -34,9 +34,9 @@ const RATES = [1, 1.25, 1.5, 2];
       />
       <p-button icon="pi pi-forward" [text]="true" [rounded]="true" severity="secondary" ariaLabel="5 saniye ileri" (onClick)="skip(5)" />
 
-      <span class="w-20 shrink-0 text-right font-mono text-xs text-surface-300">{{ clock(currentMs()) }}</span>
+      <span class="w-20 shrink-0 text-right font-mono text-sm text-surface-300">{{ clock(currentMs()) }}</span>
       <p-slider class="min-w-0 flex-1" [min]="0" [max]="durationMs()" [step]="100" [ngModel]="currentMs()" ariaLabel="Kayıt konumu" (onChange)="seek($event.value ?? 0, false)" />
-      <span class="w-20 shrink-0 font-mono text-xs text-surface-500">{{ clock(durationMs()) }}</span>
+      <span class="w-20 shrink-0 font-mono text-sm text-surface-500">{{ clock(durationMs()) }}</span>
 
       <p-button
         class="shrink-0"
@@ -45,7 +45,7 @@ const RATES = [1, 1.25, 1.5, 2];
         [outlined]="true"
         size="small"
         ariaLabel="Oynatma hızı"
-        [pt]="{ root: { class: 'w-14 font-mono text-xs' } }"
+        [pt]="{ root: { class: 'w-14 font-mono text-sm' } }"
         (onClick)="cycleRate()"
       />
     </div>

@@ -30,7 +30,7 @@ let nextId = 0;
           [pt]="{ root: { 'aria-describedby': chunkedHelpId } }"
           (onClick)="retry.emit('chunked')"
         />
-        <p [id]="chunkedHelpId" class="text-xs opacity-80" [class.sr-only]="links()">{{ chunkedHelp }}</p>
+        <p [id]="chunkedHelpId" class="text-sm opacity-80" [class.sr-only]="links()">{{ chunkedHelp }}</p>
       </div>
     }
     <div class="flex max-w-64 flex-col items-start gap-1">
@@ -46,7 +46,7 @@ let nextId = 0;
         [pt]="{ root: { 'aria-describedby': plainHelpId } }"
         (onClick)="retry.emit('noDiarization')"
       />
-      <p [id]="plainHelpId" class="text-xs opacity-80" [class.sr-only]="links()">{{ plainHelp }}</p>
+      <p [id]="plainHelpId" class="text-sm opacity-80" [class.sr-only]="links()">{{ plainHelp }}</p>
     </div>
   `,
 })
