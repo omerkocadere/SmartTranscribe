@@ -1,8 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { UndoService } from './undo';
+import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { UndoToast } from './undo-toast';
 
 describe('UndoToast', () => {
+  supportOverlaysInJsdom();
+
   function render() {
     const fixture = TestBed.createComponent(UndoToast);
     return { fixture, el: fixture.nativeElement as HTMLElement, undo: TestBed.inject(UndoService) };
@@ -21,7 +24,10 @@ describe('UndoToast', () => {
     await fixture.whenStable();
 
     expect(el.querySelector('[aria-live="polite"]')!.textContent).toContain('3 kayıtta renk ‘Yapıldı’ oldu');
+    expect(el.querySelector('p-toast')!.textContent).toContain('3 kayıtta renk ‘Yapıldı’ oldu');
     expect(el.querySelector('button')!.textContent!.trim()).toBe('Geri al');
+    // The polite region is the one announcement; PrimeNG's own assertive alert would say it twice.
+    expect(el.querySelector('[role="alert"], [aria-live="assertive"]')).toBeNull();
     undo.dismiss();
   });
 
@@ -65,7 +71,7 @@ describe('UndoToast', () => {
       const { fixture, el, undo } = render();
       undo.offer('x', async () => undefined);
       fixture.detectChanges(); // whenStable would wait on the fake clock
-      const card = el.querySelector('button')!.parentElement!;
+      const card = el.querySelector('p-toast')!;
 
       card.dispatchEvent(new MouseEvent('mouseenter'));
       vi.advanceTimersByTime(20_000);
@@ -82,7 +88,7 @@ describe('UndoToast', () => {
       undo.offer('x', async () => undefined);
       fixture.detectChanges(); // whenStable would wait on the fake clock
       const button = el.querySelector('button')!;
-      const card = button.parentElement!;
+      const card = el.querySelector('p-toast')!;
 
       button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
       card.dispatchEvent(new MouseEvent('mouseenter'));
@@ -101,7 +107,7 @@ describe('UndoToast', () => {
       const { fixture, el, undo } = render();
       undo.offer('x', async () => undefined);
       fixture.detectChanges(); // whenStable would wait on the fake clock
-      el.querySelector('button')!.parentElement!.dispatchEvent(new MouseEvent('mouseenter'));
+      el.querySelector('p-toast')!.dispatchEvent(new MouseEvent('mouseenter'));
       el.querySelector('button')!.click();
       fixture.detectChanges();
       expect(undo.current()).toBeNull();
