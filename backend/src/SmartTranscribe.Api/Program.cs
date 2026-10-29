@@ -6,6 +6,7 @@ using SmartTranscribe.Api.Audio;
 using SmartTranscribe.Api.Azure;
 using SmartTranscribe.Api.Health;
 using SmartTranscribe.Api.Jobs;
+using SmartTranscribe.Api.Organizer;
 using SmartTranscribe.Api.Options;
 using SmartTranscribe.Api.Transcripts;
 
@@ -28,6 +29,9 @@ builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(Stor
 builder.Services.AddSingleton(sp => new TranscriptStore(
     sp.GetRequiredService<IOptions<StorageOptions>>().Value.ResolveRoot(sp.GetRequiredService<IHostEnvironment>()),
     sp.GetRequiredService<ILogger<TranscriptStore>>()));
+builder.Services.AddSingleton(sp => new OrganizerStore(
+    sp.GetRequiredService<IOptions<StorageOptions>>().Value.ResolveRoot(sp.GetRequiredService<IHostEnvironment>()),
+    sp.GetRequiredService<TranscriptStore>()));
 builder.Services.AddSingleton<IAudioTools, AudioTools>();
 builder.Services.AddHttpClient<AzureTranscriptionClient>((sp, http) =>
     http.Timeout = TimeSpan.FromMinutes(sp.GetRequiredService<IOptions<AzureSpeechOptions>>().Value.TimeoutMinutes));
