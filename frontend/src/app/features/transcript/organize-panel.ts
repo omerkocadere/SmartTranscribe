@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
@@ -169,7 +169,10 @@ export class OrganizePanel {
 
   private readonly injector = inject(Injector);
   private readonly noteField = viewChild<ElementRef<HTMLTextAreaElement>>('noteField');
-  /** "+ Not ekle" was clicked; a recording that already has a note shows the field without it. */
+  /**
+   * The note field is on show: "+ Not ekle" was clicked, or the recording has a note. It stays on show once it
+   * is (see the constructor), so clearing the note does not swap the field for the button under the cursor.
+   */
   private readonly noteOpened = signal(false);
   protected readonly showNote = computed(() => this.noteOpened() || this.draft.value().note !== '');
 
@@ -192,6 +195,9 @@ export class OrganizePanel {
   });
 
   constructor() {
+    effect(() => {
+      if (this.draft.value().note !== '') this.noteOpened.set(true);
+    });
     this.catalog.load().catch(() =>
       this.messages.add({ severity: 'warn', summary: 'Renkler ve etiketler yüklenemedi', detail: 'Sayfayı yenileyince tekrar denenir.' }),
     );

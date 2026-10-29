@@ -121,6 +121,23 @@ describe('OrganizePanel', () => {
     expect(addNote()).toBeUndefined();
   });
 
+  it('clearing an existing note keeps the field (and the cursor) in place instead of swapping it for "+ Not ekle"', async () => {
+    const { el, fixture, note, addNote } = await render(summary('ready', { note: 'x' }));
+    const field = note();
+    field.focus();
+
+    type(field, '');
+    await settle(fixture);
+
+    expect(note()).toBe(field);
+    expect(document.activeElement).toBe(field);
+    expect(addNote()).toBeUndefined();
+    expect(el.textContent).not.toContain('+ Not ekle');
+
+    await vi.advanceTimersByTimeAsync(800);
+    http.expectOne(PUT).flush(null);
+  });
+
   it('keeps the save state visible while the note field is still closed', async () => {
     const { el, fixture, draft } = await render();
 

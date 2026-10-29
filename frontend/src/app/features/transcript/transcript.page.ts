@@ -132,7 +132,7 @@ const NO_MOTION = 'animate-none!';
                 />
               }
             </article>
-            <aside class="flex flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
+            <aside class="flex flex-col gap-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:-mx-1 lg:self-start lg:overflow-y-auto lg:px-1">
               <app-organize-panel />
               <app-speaker-panel />
               <p class="px-1 text-xs text-surface-500">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
