@@ -153,4 +153,65 @@ describe('OrganizationDraft', () => {
 
     expect(http.expectOne(URL).request.body).toEqual({ colorId: null, tagIds: [], note: 'çıkarken' });
   });
+
+  it('after the page is left a failed save is not retried', async () => {
+    const injector = createEnvironmentInjector([OrganizationDraft], TestBed.inject(EnvironmentInjector));
+    const pageDraft = injector.get(OrganizationDraft);
+    pageDraft.init('abc', summary('ready'));
+    pageDraft.setNote('çıkarken');
+
+    injector.destroy();
+    http.expectOne(URL).flush(null, { status: 400, statusText: 'Bad Request' });
+    await vi.advanceTimersByTimeAsync(20000);
+
+    http.expectNone(URL);
+  });
+
+  it('after the page is left, an edit waiting behind a save still gets one last attempt, without retries', async () => {
+    const injector = createEnvironmentInjector([OrganizationDraft], TestBed.inject(EnvironmentInjector));
+    const pageDraft = injector.get(OrganizationDraft);
+    pageDraft.init('abc', summary('ready'));
+    pageDraft.setColor('onemli');
+    const first = http.expectOne(URL);
+    pageDraft.setNote('sonra');
+
+    injector.destroy();
+    first.flush(null);
+    await vi.advanceTimersByTimeAsync(0);
+    const last = http.expectOne(URL);
+    expect(last.request.body).toEqual({ colorId: 'onemli', tagIds: [], note: 'sonra' });
+    last.flush(null, { status: 500, statusText: 'Server Error' });
+    await vi.advanceTimersByTimeAsync(20000);
+
+    http.expectNone(URL);
+  });
+
+  it('a save of the old recording that fails after another one was opened neither retries nor sends the new values', async () => {
+    draft.setColor('yapildi');
+    const old = http.expectOne(URL);
+
+    draft.init('xyz', summary('ready', { id: 'xyz', colorId: 'onemli', tagIds: [], note: 'yeni' }));
+    old.flush(null, { status: 500, statusText: 'Server Error' });
+    await vi.advanceTimersByTimeAsync(20000);
+
+    http.expectNone(() => true);
+    expect(draft.saveState()).toBe('idle');
+    expect(draft.value()).toEqual({ colorId: 'onemli', tagIds: [], note: 'yeni' });
+  });
+
+  it('a save of the old recording that succeeds after another one was opened does not mark the new one saved', async () => {
+    draft.setColor('yapildi');
+    const old = http.expectOne(URL);
+
+    draft.init('xyz', summary('ready', { id: 'xyz' }));
+    draft.setNote('yeni');
+    old.flush(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.saveState()).toBe('pending');
+
+    await vi.advanceTimersByTimeAsync(800);
+    const req = http.expectOne('/api/transcripts/xyz/organization');
+    expect(req.request.body).toEqual({ colorId: null, tagIds: [], note: 'yeni' });
+    req.flush(null);
+  });
 });

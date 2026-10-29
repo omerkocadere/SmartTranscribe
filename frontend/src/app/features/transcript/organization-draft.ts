@@ -21,15 +21,18 @@ export class OrganizationDraft {
   private inflight: Promise<void> | undefined;
   private saving = false;
   private dirty = false;
+  private destroyed = false;
 
   readonly value = signal<OrganizationUpdate>({ colorId: null, tagIds: [], note: '' });
   readonly saveState = signal<OrganizationSaveState>('idle');
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.cancelTimer();
+      this.destroyed = true;
       // Leaving the page must not drop a note still waiting for the debounce; the request outlives the page.
-      if (this.dirty) void this.flush();
+      // This is the last attempt: once destroyed a failed save is not retried.
+      if (this.dirty) void this.flushNow();
+      else this.cancelTimer();
     });
   }
 
@@ -106,21 +109,32 @@ export class OrganizationDraft {
   }
 
   private async send(): Promise<void> {
+    // Taken now: the user may open another recording while this request is in flight.
+    const id = this.id;
+    const body = this.value();
     this.dirty = false;
     this.saving = true;
     this.saveState.set('saving');
+    let ok = true;
     try {
-      await lastValueFrom(this.api.updateOrganization(this.id, this.value()), { defaultValue: undefined });
+      await lastValueFrom(this.api.updateOrganization(id, body), { defaultValue: undefined });
     } catch {
-      this.dirty = true;
-      this.saveState.set('error');
-      this.startTimer(SAVE_RETRY_MS);
-      return;
+      ok = false;
     } finally {
       this.saving = false;
     }
 
-    if (!this.dirty) this.saveState.set('saved');
+    if (this.destroyed) return;
+    if (id !== this.id) {
+      // The outcome says nothing about the recording that is open now; only its own waiting edits go on.
+      if (this.dirty && !this.timer) await this.flush();
+      return;
+    }
+    if (!ok) {
+      this.dirty = true;
+      this.saveState.set('error');
+      this.startTimer(SAVE_RETRY_MS);
+    } else if (!this.dirty) this.saveState.set('saved');
     else if (this.timer) this.saveState.set('pending'); // the note's debounce is still running
     else await this.flush(); // something was picked during the save
   }

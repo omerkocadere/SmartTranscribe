@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, OnInit, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, input, OnInit, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ExportFormat } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
@@ -155,7 +155,7 @@ export class TranscriptPage implements OnInit {
     // The draft only takes the first values (and a new id); the polls that follow never reach what the user is editing.
     effect(() => {
       const d = this.state.detail();
-      if (d) this.draft.init(d.id, d);
+      if (d) untracked(() => this.draft.init(d.id, d));
     });
 
     // Keep the spoken block in view while playing, unless the user is scrolling by hand.
