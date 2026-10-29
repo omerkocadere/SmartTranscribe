@@ -421,6 +421,539 @@ describe('HistoryList', () => {
       });
     });
 
+    describe('selecting', () => {
+      const BULK = '/api/transcripts/organization/bulk';
+      const DELETE = '/api/transcripts/bulk-delete';
+      const bulkBody = (colorId: string | null, ids: string[]) => ({ ids, setColor: true, colorId, addTagIds: [], removeTagIds: [] });
+      const tagBody = (ids: string[], add: string[], remove: string[]) => ({ ids, setColor: false, colorId: null, addTagIds: add, removeTagIds: remove });
+      type Internals = { selection: { toggle(id: string): void }; list: { reload(): void }; changeTag(tagId: string, add: boolean): Promise<void>; setColor(ids: string[], colorId: string | null): Promise<void> };
+
+      async function openList(url = '/', items = RECORDS) {
+        const page = await open(url, items);
+        const tick = (name: string) => page.el.querySelector<HTMLInputElement>(`input[aria-label="${name} kaydını seç"]`)!;
+        const selectAll = () => page.el.querySelector<HTMLInputElement>('input[data-select-all]')!;
+        const count = () => page.el.querySelector('[data-count]')?.textContent!.replace(/\s+/g, ' ').trim() ?? null;
+        const list = () => page.harness.fixture.debugElement.query(By.directive(HistoryList)).componentInstance as Internals;
+        const settle = () => page.harness.fixture.whenStable();
+        const select = async (...names: string[]) => {
+          names.forEach((n) => tick(n).click());
+          await settle();
+        };
+        const flushReload = async (next: TranscriptSummary[] = items) => {
+          await vi.waitFor(() => http.expectOne('/api/transcripts').flush(next));
+          await settle();
+        };
+        const menuEntries = (selector: string) => Array.from(document.body.querySelectorAll<HTMLButtonElement>(selector));
+        const entry = (selector: string, label: string) => menuEntries(selector).find((b) => b.textContent!.trim() === label)!;
+        const press = (key: string, init: KeyboardEventInit = {}) => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...init }));
+        return { ...page, tick, selectAll, count, list, settle, select, flushReload, menuEntries, entry, press };
+      }
+
+      const toastText = (el: HTMLElement) => el.querySelector('[aria-live="polite"]')!.textContent!.replace(/\s+/g, ' ');
+
+      it('shows the bar only while something is selected, and counts the selected ones', async () => {
+        const page = await openList();
+        expect(page.count()).toBeNull();
+
+        await page.select('Ünal Bey 01', 'Telefon');
+
+        expect(page.count()).toBe('2 kayıt seçili');
+        expect(page.el.querySelector('[role="status"]')!.textContent).toContain('2 kayıt seçili');
+        expect(page.tick('Ünal Bey 01').checked).toBe(true);
+        expect(page.tick('Toplantı').checked).toBe(false);
+      });
+
+      it('shows the checkbox of every row once one is selected', async () => {
+        const page = await openList();
+        expect(page.tick('Toplantı').className).toContain('opacity-0');
+        await page.select('Telefon');
+        expect(page.tick('Toplantı').className).not.toContain('opacity-0');
+      });
+
+      it('drops a selected recording that is gone from the next refresh', async () => {
+        const page = await openList();
+        await page.select('Ünal Bey 01', 'Toplantı');
+        expect(page.count()).toBe('2 kayıt seçili');
+
+        page.list().list.reload();
+        await page.flushReload([RECORDS[0], RECORDS[2]]);
+
+        expect(page.count()).toBe('1 kayıt seçili');
+      });
+
+      it('keeps the selection through a refresh that changes nothing', async () => {
+        const page = await openList();
+        await page.select('Telefon');
+        page.list().list.reload();
+        await page.flushReload();
+        expect(page.count()).toBe('1 kayıt seçili');
+      });
+
+      it('says how many of the selected ones the filter hides, and still acts on them', async () => {
+        const page = await openList();
+        await page.select('Ünal Bey 01', 'Telefon');
+
+        page.chip('Önemli').click();
+        await page.settle();
+        expect(page.rowNames()).toEqual(['Ünal Bey 01']);
+        expect(page.count()).toBe("2 kayıt seçili (1'i gizli)");
+
+        page.button('Renk')!.click();
+        await page.settle();
+        page.entry('[role="menu"] button', 'Yapıldı').click();
+        await page.settle();
+        expect(http.expectOne(BULK).request.body).toEqual(bulkBody('yapildi', ['1', '3']));
+        // Left unanswered on purpose: the test only needs to know who was sent.
+      });
+
+      it('keeps the selection when the sort changes', async () => {
+        const page = await openList();
+        await page.select('Telefon');
+        await page.router.navigate([], { queryParams: { sira: 'eski' } });
+        await page.settle();
+        expect(page.count()).toBe('1 kayıt seçili');
+        expect(page.rowNames()).toEqual(['Telefon', 'Toplantı', 'Ünal Bey 01']);
+      });
+
+      describe('select all', () => {
+        it('is three-state: none, some, all', async () => {
+          const page = await openList();
+          expect([page.selectAll().checked, page.selectAll().indeterminate]).toEqual([false, false]);
+
+          await page.select('Telefon');
+          expect([page.selectAll().checked, page.selectAll().indeterminate]).toEqual([false, true]);
+
+          await page.select('Toplantı', 'Ünal Bey 01');
+          expect([page.selectAll().checked, page.selectAll().indeterminate]).toEqual([true, false]);
+        });
+
+        it('selects everything, and unselects everything when it is already everything', async () => {
+          const page = await openList();
+          page.selectAll().click();
+          await page.settle();
+          expect(page.count()).toBe('3 kayıt seçili');
+
+          page.selectAll().click();
+          await page.settle();
+          expect(page.count()).toBeNull();
+        });
+
+        it('selects the rest when some are selected', async () => {
+          const page = await openList();
+          await page.select('Telefon');
+          page.selectAll().click();
+          await page.settle();
+          expect(page.count()).toBe('3 kayıt seçili');
+        });
+
+        it('selects only the filtered recordings, and leaves the hidden ones alone', async () => {
+          const page = await openList('/?renk=onemli,yapilacak');
+          page.selectAll().click();
+          await page.settle();
+          expect(page.count()).toBe('2 kayıt seçili');
+          expect(page.tick('Ünal Bey 01').checked).toBe(true);
+
+          page.selectAll().click();
+          await page.settle();
+          expect(page.count()).toBeNull();
+        });
+      });
+
+      describe('Shift+click', () => {
+        const shiftClick = (box: HTMLInputElement) => box.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+
+        it('selects the range between the last click and this one, in the order on screen', async () => {
+          const page = await openList('/?sira=eski'); // Telefon, Toplantı, Ünal Bey 01
+          await page.select('Telefon');
+          shiftClick(page.tick('Ünal Bey 01'));
+          await page.settle();
+          expect(page.count()).toBe('3 kayıt seçili');
+        });
+
+        it('does not take the recordings the filter hides into the range', async () => {
+          const page = await openList('/?renk=onemli,yapilacak'); // Ünal Bey 01, Telefon; Toplantı is hidden between them
+          await page.select('Ünal Bey 01');
+          shiftClick(page.tick('Telefon'));
+          await page.settle();
+          expect(page.count()).toBe('2 kayıt seçili');
+        });
+      });
+
+      describe('Escape', () => {
+        it('clears the selection', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          page.press('Escape');
+          await page.settle();
+          expect(page.count()).toBeNull();
+          expect(page.tick('Ünal Bey 01').checked).toBe(false);
+        });
+
+        it('does nothing when nothing is selected', async () => {
+          const page = await openList();
+          const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+          document.dispatchEvent(event);
+          expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('closes an open menu first and leaves the selection', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          page.button('Renk')!.click();
+          await page.settle();
+          expect(page.menuEntries('[role="menu"] button').length).toBeGreaterThan(0);
+
+          page.press('Escape');
+          await page.settle();
+          await vi.waitFor(() => expect(page.menuEntries('[role="menu"] button')).toEqual([]));
+          expect(page.count()).toBe('1 kayıt seçili');
+
+          page.press('Escape');
+          await page.settle();
+          expect(page.count()).toBeNull();
+        });
+
+        it('is left to the search box, which clears its own text with it', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          const search = page.el.querySelector<HTMLInputElement>('input[aria-label="Kayıtlarda ara"]')!;
+          search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await page.settle();
+          expect(page.count()).toBe('1 kayıt seçili');
+        });
+      });
+
+      it('lets go of the selection with "Seçimi bırak", and puts focus on "select all" since the bar is gone', async () => {
+        const page = await openList();
+        await page.select('Ünal Bey 01');
+        page.button('Seçimi bırak')!.click();
+        await page.settle();
+        expect(page.count()).toBeNull();
+        expect(document.activeElement).toBe(page.selectAll());
+      });
+
+      it('keeps the bar clear of the undo toast: it publishes its height while it is there', async () => {
+        const page = await openList();
+        const height = () => document.documentElement.style.getPropertyValue('--bulk-bar-h');
+        expect(height()).toBe('');
+        await page.select('Ünal Bey 01');
+        expect(height()).toMatch(/^\d+px$/);
+        page.button('Seçimi bırak')!.click();
+        await page.settle();
+        expect(height()).toBe('');
+      });
+
+      describe('color', () => {
+        it('gives the picked color to all selected recordings with one request, keeps the selection, and offers undo', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+
+          page.button('Renk')!.click();
+          await page.settle();
+          page.entry('[role="menu"] button', 'Yapıldı').click();
+          await page.settle();
+
+          const req = http.expectOne(BULK);
+          expect(req.request.body).toEqual(bulkBody('yapildi', ['1', '2']));
+          req.flush({ updated: ['1', '2'], notFound: [], failed: [] });
+          await page.flushReload();
+
+          expect(toastText(page.el)).toContain('2 kayıtta renk ‘Yapıldı’ oldu');
+          expect(page.count()).toBe('2 kayıt seçili');
+
+          page.button('Geri al')!.click();
+          await page.settle();
+          const undo = http.match(BULK).map((r) => r.request.body);
+          expect(undo).toEqual([bulkBody('onemli', ['1']), bulkBody(null, ['2'])]);
+          http.verify();
+        });
+
+        it('removes the color from all of them with "Rengi kaldır"', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Telefon');
+          page.button('Renk')!.click();
+          await page.settle();
+          page.entry('[role="menu"] button', 'Rengi kaldır').click();
+          await page.settle();
+          expect(http.expectOne(BULK).request.body).toEqual(bulkBody(null, ['1', '3']));
+        });
+      });
+
+      describe('tags', () => {
+        const openTags = async (page: Awaited<ReturnType<typeof openList>>) => {
+          page.button('Etiket')!.click();
+          await page.settle();
+        };
+        const box = (page: Awaited<ReturnType<typeof openList>>, name: string) => page.entry('[role="checkbox"]', name);
+        const WITH_UNAL = (id: string) => RECORDS.map((r) => (r.id === id ? { ...r, tagIds: ['unal'] } : r));
+
+        it('shows a tag on only some of the selected as indeterminate', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          await openTags(page);
+          expect(box(page, 'Ünal Bey').getAttribute('aria-checked')).toBe('mixed');
+        });
+
+        it('adds it to the ones that lack it only, announces it, and undo takes it away from those again', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          await openTags(page);
+
+          box(page, 'Ünal Bey').click();
+          await page.settle();
+          const req = http.expectOne(BULK);
+          expect(req.request.body).toEqual(tagBody(['2'], ['unal'], []));
+          req.flush({ updated: ['2'], notFound: [], failed: [] });
+          await page.flushReload([RECORDS[0], { ...RECORDS[1], tagIds: ['unal'] }, RECORDS[2]]);
+
+          expect(toastText(page.el)).toContain('1 kayda ‘Ünal Bey’ etiketi eklendi');
+          expect(page.count()).toBe('2 kayıt seçili');
+          expect(box(page, 'Ünal Bey').getAttribute('aria-checked')).toBe('true');
+
+          page.button('Geri al')!.click();
+          await page.settle();
+          const undo = http.expectOne(BULK);
+          expect(undo.request.body).toEqual(tagBody(['2'], [], ['unal']));
+          undo.flush({ updated: ['2'], notFound: [], failed: [] });
+          await page.flushReload();
+        });
+
+        it('removes a tag that all of them have, and undo puts it back on those', async () => {
+          const page = await openList('/', WITH_UNAL('2'));
+          await page.select('Ünal Bey 01', 'Toplantı');
+          await openTags(page);
+          expect(box(page, 'Ünal Bey').getAttribute('aria-checked')).toBe('true');
+
+          box(page, 'Ünal Bey').click();
+          await page.settle();
+          const req = http.expectOne(BULK);
+          expect(req.request.body).toEqual(tagBody(['1', '2'], [], ['unal']));
+          req.flush({ updated: ['1', '2'], notFound: [], failed: [] });
+          await page.flushReload(RECORDS.map((r) => ({ ...r, tagIds: [] })));
+
+          expect(toastText(page.el)).toContain('2 kayıttan ‘Ünal Bey’ etiketi çıkarıldı');
+          page.button('Geri al')!.click();
+          await page.settle();
+          const undo = http.expectOne(BULK);
+          expect(undo.request.body).toEqual(tagBody(['1', '2'], ['unal'], []));
+          undo.flush({ updated: ['1', '2'], notFound: [], failed: [] });
+          await page.flushReload();
+        });
+
+        it('undoes only what was updated, and says what was not', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Toplantı', 'Telefon');
+          await openTags(page);
+
+          box(page, 'Ünal Bey').click();
+          await page.settle();
+          const req = http.expectOne(BULK);
+          expect(req.request.body).toEqual(tagBody(['2', '3'], ['unal'], []));
+          req.flush({ updated: ['2'], notFound: ['3'], failed: [] });
+          await page.flushReload();
+
+          expect(messages.mock.calls.map(([m]) => m.detail)).toContain('1 kayıt bulunamadı; değişiklik uygulanmadı.');
+          expect(toastText(page.el)).toContain('1 kayda ‘Ünal Bey’ etiketi eklendi');
+
+          page.button('Geri al')!.click();
+          await page.settle();
+          const undo = http.expectOne(BULK);
+          expect(undo.request.body).toEqual(tagBody(['2'], [], ['unal']));
+          undo.flush({ updated: ['2'], notFound: [], failed: [] });
+          await page.flushReload();
+        });
+
+        it('says so when some could not be changed because they are busy', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Toplantı');
+          await openTags(page);
+          box(page, 'Ünal Bey').click();
+          await page.settle();
+          http.expectOne(BULK).flush({ updated: [], notFound: [], failed: ['2'] });
+          await page.flushReload();
+
+          expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: '1 kayıt şu an kullanımda olduğu için değiştirilemedi; tekrar deneyin.' }));
+          expect(page.button('Geri al')).toBeUndefined();
+        });
+
+        it('shows an error when the request fails', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Toplantı');
+          await openTags(page);
+          box(page, 'Ünal Bey').click();
+          await page.settle();
+          http.expectOne(BULK).flush(null, { status: 500, statusText: 'Server Error' });
+          await page.settle();
+          expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Etiket değiştirilemedi.' }));
+        });
+
+        it('sends nothing when every selected recording is already in the state asked for', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          await page.list().changeTag('unal', true);
+          http.expectNone(BULK);
+        });
+
+        it('creates a new tag and then adds it to all of them', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          await openTags(page);
+          const search = document.body.querySelector<HTMLInputElement>('input[aria-label="Etiket ara ya da oluştur"]')!;
+          search.value = 'Fatura';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+          await page.settle();
+          page.entry('button', '+ "Fatura" etiketini oluştur ve ekle').click();
+
+          const created = await vi.waitFor(() => http.expectOne('/api/organizer/tags'));
+          expect(created.request.body).toEqual({ name: 'Fatura' });
+          created.flush({ id: 'fatura', name: 'Fatura' });
+          await vi.waitFor(() => http.expectOne('/api/organizer').flush({ ...CATALOG, tags: [...CATALOG.tags, { id: 'fatura', name: 'Fatura' }] }));
+
+          const req = await vi.waitFor(() => http.expectOne(BULK));
+          expect(req.request.body).toEqual(tagBody(['1', '2'], ['fatura'], []));
+          req.flush({ updated: ['1', '2'], notFound: [], failed: [] });
+          await page.flushReload();
+          expect(toastText(page.el)).toContain('2 kayda ‘Fatura’ etiketi eklendi');
+        });
+
+        it('shows the reason and adds nothing when the tag cannot be created', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Toplantı');
+          await openTags(page);
+          const search = document.body.querySelector<HTMLInputElement>('input[aria-label="Etiket ara ya da oluştur"]')!;
+          search.value = 'Fatura';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+          await page.settle();
+          page.entry('button', '+ "Fatura" etiketini oluştur ve ekle').click();
+
+          const created = await vi.waitFor(() => http.expectOne('/api/organizer/tags'));
+          created.flush({ detail: 'En fazla 200 etiket olabilir.' }, { status: 409, statusText: 'Conflict' });
+          await vi.waitFor(() =>
+            expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Etiket oluşturulamadı', detail: 'En fazla 200 etiket olabilir.' })),
+          );
+          http.expectNone(BULK);
+        });
+      });
+
+      describe('delete', () => {
+        /** Clicks Sil, which only asks; returns what was asked and a way to say yes. */
+        async function ask(page: Awaited<ReturnType<typeof openList>>) {
+          const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+          page.button('Sil')!.click();
+          await page.settle();
+          const options = confirm.mock.calls[0][0];
+          return { options, accept: () => options.accept!() as unknown as Promise<void> };
+        }
+
+        it('asks first, and says how many go with their audio files', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          const { options } = await ask(page);
+          expect(options.message).toBe('2 kayıt ve ses dosyaları kalıcı olarak silinecek.');
+          http.expectNone(DELETE);
+        });
+
+        it('deletes them with one request, clears the selection and reloads', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          const { accept } = await ask(page);
+
+          const done = accept();
+          const req = http.expectOne(DELETE);
+          expect(req.request.method).toBe('POST');
+          expect(req.request.body).toEqual({ ids: ['1', '2'] });
+          req.flush({ deleted: ['1', '2'], skipped: [], notFound: [], failed: [] });
+          await done;
+          await page.flushReload([RECORDS[2]]);
+
+          expect(page.count()).toBeNull();
+          expect(page.rowNames()).toEqual(['Telefon']);
+          expect(messages).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn' }));
+          expect(page.button('Geri al')).toBeUndefined();
+        });
+
+        it('says how many were not deleted because they are still being processed', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          const { accept } = await ask(page);
+
+          const done = accept();
+          http.expectOne(DELETE).flush({ deleted: ['1'], skipped: ['2'], notFound: [], failed: [] });
+          await done;
+          await page.flushReload([RECORDS[1], RECORDS[2]]);
+
+          expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: '1 kayıt işlendiği için silinmedi.' }));
+          expect(page.count()).toBeNull();
+        });
+
+        it('says so about the ones that were not found and the ones that are busy', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı', 'Telefon');
+          const { accept } = await ask(page);
+
+          const done = accept();
+          http.expectOne(DELETE).flush({ deleted: [], skipped: [], notFound: ['1'], failed: ['2', '3'] });
+          await done;
+          await page.flushReload();
+
+          const details = messages.mock.calls.map(([m]) => m.detail);
+          expect(details).toContain('1 kayıt bulunamadı; değişiklik uygulanmadı.');
+          expect(details).toContain('2 kayıt şu an kullanımda olduğu için silinemedi; tekrar deneyin.');
+        });
+
+        it('keeps the selection and shows an error when the request fails', async () => {
+          const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          const { accept } = await ask(page);
+
+          const done = accept();
+          http.expectOne(DELETE).flush(null, { status: 500, statusText: 'Server Error' });
+          await done;
+
+          expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Silinemedi' }));
+          expect(page.count()).toBe('1 kayıt seçili');
+        });
+      });
+
+      describe('when the list is gone before a request comes back', () => {
+        async function createList() {
+          const fixture = TestBed.createComponent(HistoryList);
+          flushCatalog();
+          TestBed.tick();
+          http.expectOne('/api/transcripts').flush(RECORDS);
+          await fixture.whenStable();
+          return { fixture, list: fixture.componentInstance as unknown as Internals };
+        }
+
+        it('does not offer an undo for a color change', async () => {
+          const { fixture, list } = await createList();
+          const done = list.setColor(['3'], 'yapildi');
+          fixture.destroy();
+          http.expectOne(BULK).flush({ updated: ['3'], notFound: [], failed: [] });
+          await done;
+          expect(TestBed.inject(UndoService).current()).toBeNull();
+        });
+
+        it('does not offer an undo for a tag change', async () => {
+          const { fixture, list } = await createList();
+          list.selection.toggle('3');
+          const done = list.changeTag('unal', true);
+          fixture.destroy();
+          http.expectOne(BULK).flush({ updated: ['3'], notFound: [], failed: [] });
+          await done;
+          expect(TestBed.inject(UndoService).current()).toBeNull();
+        });
+      });
+    });
+
     it('has no filter bar before there is any recording', async () => {
       const { el } = await open('/', []);
       expect(el.textContent).toContain('Henüz döküm yok');

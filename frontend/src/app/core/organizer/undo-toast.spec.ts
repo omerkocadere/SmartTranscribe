@@ -93,6 +93,55 @@ describe('UndoToast', () => {
     });
   });
 
+  describe('after the offer is gone', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('forgets that the pointer was over it: clicking Geri al removes the element, so mouseleave never comes', async () => {
+      vi.useFakeTimers();
+      const { fixture, el, undo } = render();
+      undo.offer('x', async () => undefined);
+      fixture.detectChanges(); // whenStable would wait on the fake clock
+      el.querySelector('button')!.parentElement!.dispatchEvent(new MouseEvent('mouseenter'));
+      el.querySelector('button')!.click();
+      fixture.detectChanges();
+      expect(undo.current()).toBeNull();
+
+      // The next offer is on its own: nobody is over it, so it lapses once focus has come and gone.
+      undo.offer('y', async () => undefined);
+      fixture.detectChanges();
+      const button = el.querySelector('button')!;
+      button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      button.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      vi.advanceTimersByTime(8000);
+      expect(undo.current()).toBeNull();
+    });
+
+    it('forgets what had focus before the toast once the offer is gone, so a later Geri al does not steal focus back to it', async () => {
+      vi.useFakeTimers();
+      const { fixture, el, undo } = render();
+      const stale = document.createElement('button');
+      const current = document.createElement('button');
+      document.body.append(stale, current, el);
+      undo.offer('x', async () => undefined);
+      fixture.detectChanges();
+      el.querySelector('button')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: stale }));
+      vi.advanceTimersByTime(60_000); // paused by the focus: still there
+      undo.dismiss(); // e.g. the list was left
+      fixture.detectChanges();
+
+      undo.offer('y', async () => undefined);
+      fixture.detectChanges();
+      current.focus();
+      el.querySelector('button')!.click(); // activated without focus ever entering the toast
+      fixture.detectChanges();
+
+      expect(document.activeElement).toBe(current);
+      stale.remove();
+      current.remove();
+      el.remove();
+    });
+  });
+
   describe('focus', () => {
     it('goes back to what had it before the toast, when Geri al is used', async () => {
       const { fixture, el, undo } = render();

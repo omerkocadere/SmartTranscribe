@@ -24,7 +24,10 @@ const SEVERITY: Record<JobStatus, TagSeverity> = {
 @Component({
   selector: 'li[app-history-row]',
   imports: [RouterLink, DatePipe, Tag, Button, Popover, ColorMenu],
-  host: { class: 'group relative flex items-center gap-4 py-3 pr-4 pl-5 transition-colors hover:bg-surface-800/40' },
+  host: {
+    class: 'group relative flex items-center gap-4 py-3 pr-4 pl-5 transition-colors hover:bg-surface-800/40 data-selected:bg-primary/10',
+    '[attr.data-selected]': 'selected() ? "" : null',
+  },
   template: `
     <!-- The stripe is the quick color button: 12 px wide so it can be hit, outside the link so a click never opens the recording. -->
     <button
@@ -40,6 +43,16 @@ const SEVERITY: Record<JobStatus, TagSeverity> = {
       }
     </button>
     <app-color-menu #colorMenu [current]="color()?.id ?? null" (pick)="colorChange.emit($event)" />
+    <!-- Outside the link, so ticking never opens the recording. Hidden until hover or focus (or always once something is selected, or on touch screens), but it keeps its place so rows do not shift. -->
+    <input
+      type="checkbox"
+      class="size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      [class]="selectionVisible() || selected() ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100'"
+      [checked]="selected()"
+      [attr.aria-label]="item().name + ' kaydını seç'"
+      (mousedown)="$event.shiftKey && $event.preventDefault()"
+      (click)="toggle.emit({ shift: $event.shiftKey })"
+    />
     <a [routerLink]="['/t', item().id]" class="flex min-w-0 flex-1 items-center gap-4 no-underline">
       <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-800 text-surface-300 group-hover:text-primary">
         <i class="pi pi-file" aria-hidden="true"></i>
@@ -97,6 +110,11 @@ export class HistoryRow {
   readonly remove = output<void>();
   /** The new color id, or null to remove the color. The list saves it. */
   readonly colorChange = output<string | null>();
+  readonly selected = input(false);
+  /** Some recording is selected, so every row shows its checkbox. */
+  readonly selectionVisible = input(false);
+  /** Ticking or unticking; with Shift it means "up to here". The list owns the selection. */
+  readonly toggle = output<{ shift: boolean }>();
 
   protected readonly severity = SEVERITY;
 

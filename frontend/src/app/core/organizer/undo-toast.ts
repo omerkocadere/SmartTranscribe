@@ -1,10 +1,11 @@
-import { Component, inject } from '@angular/core';
+import { Component, effect, inject } from '@angular/core';
 import { UndoService } from './undo';
 
 /** "… oldu · Geri al" at the bottom of the screen. The live region stays in the page even when empty, so a new message is announced. */
 @Component({
   selector: 'app-undo-toast',
-  host: { class: 'pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4' },
+  // Sits above the bulk bar when there is one (it publishes its height); `bottom` has to be a style because the sum is not a utility.
+  host: { class: 'pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4', style: 'bottom: calc(1.5rem + var(--bulk-bar-h, 0px))' },
   template: `
     <div aria-live="polite">
       @if (undo.current(); as offer) {
@@ -29,6 +30,16 @@ export class UndoToast {
   private focused = false;
   /** What had focus before the toast took it, so Geri al can hand it back instead of dropping focus on the page. */
   private previous: Element | null = null;
+
+  constructor() {
+    // Clicking Geri al removes the element under the pointer, so its mouseleave and focusout never come: start the next offer clean.
+    effect(() => {
+      if (this.undo.current() !== null) return;
+      this.hovered = false;
+      this.focused = false;
+      this.previous = null;
+    });
+  }
 
   protected setHovered(hovered: boolean): void {
     this.hovered = hovered;

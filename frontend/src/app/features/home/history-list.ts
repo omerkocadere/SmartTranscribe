@@ -1,23 +1,30 @@
-import { Component, computed, DestroyRef, effect, inject } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, inject, untracked, viewChild } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { BulkOrganizeRequest, BulkOrganizeResult, isInProgress, TranscriptSummary } from '@core/api/models';
+import { BulkDeleteResult, BulkOrganizeRequest, BulkOrganizeResult, isInProgress, OrganizerTag, TranscriptSummary } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { UndoService } from '@core/organizer/undo';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { lastValueFrom } from 'rxjs';
+import { BulkBar } from './bulk-bar';
 import { FilterBar } from './filter-bar';
 import { HistoryRow } from './history-row';
 import { applyQuery, EMPTY_QUERY, isFiltered, ListQuery, parseQuery, toQueryParams } from './list-query';
+import { Selection } from './selection';
 
 const POLL_MS = 2000;
 const ERROR_RETRY_MS = 5000;
 
 @Component({
   selector: 'app-history-list',
-  imports: [FilterBar, HistoryRow],
-  host: { class: 'block' },
+  imports: [FilterBar, HistoryRow, BulkBar],
+  host: {
+    class: 'block',
+    // Room under the last row for the bulk bar, which is stuck to the bottom of the screen.
+    '[class.pb-24]': 'selectedItems().length > 0',
+    '(document:keydown.escape)': 'onEscape($event)',
+  },
   template: `
     <section aria-labelledby="history-title">
       <div class="mb-4 flex items-baseline justify-between">
@@ -48,12 +55,47 @@ const ERROR_RETRY_MS = 5000;
               <button type="button" class="rounded text-primary underline underline-offset-4" (click)="clearFilters()">Filtreleri temizle</button>
             </p>
           }
+          <label class="mb-2 flex w-fit cursor-pointer items-center gap-3 pl-5 text-sm text-surface-300">
+            <input
+              #selectAllBox
+              data-select-all
+              type="checkbox"
+              class="size-4 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              [checked]="allState() === 'all'"
+              [indeterminate]="allState() === 'some'"
+              (change)="toggleAll()"
+            />
+            Tümünü seç
+          </label>
           <ul class="divide-y divide-surface-800 overflow-hidden rounded-2xl border border-surface-800 bg-surface-900/40">
             @for (item of shown(); track item.id) {
-              <li app-history-row [item]="item" (remove)="confirmDelete(item)" (colorChange)="setColor([item.id], $event)"></li>
+              <li
+                app-history-row
+                [item]="item"
+                [selected]="selection.ids().has(item.id)"
+                [selectionVisible]="selectedItems().length > 0"
+                (toggle)="toggleRow(item.id, $event.shift)"
+                (remove)="confirmDelete(item)"
+                (colorChange)="setColor([item.id], $event)"
+              ></li>
             }
           </ul>
         }
+      }
+
+      <!-- Always in the page, so a change of the count is announced. -->
+      <p class="sr-only" role="status">{{ selectedItems().length ? selectedItems().length + ' kayıt seçili' : '' }}</p>
+      @if (selectedItems().length) {
+        <app-bulk-bar
+          [items]="selectedItems()"
+          [hiddenCount]="hiddenCount()"
+          (colorChange)="setColor(selectedIds(), $event)"
+          (tagAdd)="changeTag($event, true)"
+          (tagRemove)="changeTag($event, false)"
+          (tagCreate)="createTag($event)"
+          (remove)="confirmBulkDelete()"
+          (clear)="clearSelection()"
+        />
       }
     </section>
   `,
@@ -76,12 +118,42 @@ export class HistoryList {
   protected readonly shown = computed(() => applyQuery(this.items(), this.query(), this.catalogStore.catalog()));
   protected readonly filtered = computed(() => isFiltered(this.query(), this.catalogStore.catalog()));
 
+  protected readonly selection = new Selection();
+  /** Every selected recording that is in the list, hidden by the filter or not: the bulk actions apply to all of them. */
+  protected readonly selectedItems = computed(() => {
+    const ids = this.selection.ids();
+    return this.items().filter((t) => ids.has(t.id));
+  });
+  protected readonly selectedIds = computed(() => this.selectedItems().map((t) => t.id));
+  private readonly shownIds = computed(() => this.shown().map((t) => t.id));
+  protected readonly allState = computed(() => this.selection.state(this.shownIds()));
+  protected readonly hiddenCount = computed(() => {
+    const visible = new Set(this.shownIds());
+    return this.selectedItems().filter((t) => !visible.has(t.id)).length;
+  });
+  private readonly selectAllBox = viewChild<ElementRef<HTMLInputElement>>('selectAllBox');
+
+  /** A bulk request that comes back after the list was left must not offer an undo of a page that is gone. */
+  private destroyed = false;
+  /** A tag change is on its way: the menu still shows the old state, so another click on it would mean the wrong thing. */
+  private tagging = false;
+
   constructor() {
     // The list still works without colors and tags, so a failed load is not an error here; the catalog is empty until it succeeds.
     this.catalogStore.load().catch(() => undefined);
 
     // The offer's undo belongs to this list (it reloads it); left behind, it would reappear on the next visit.
-    inject(DestroyRef).onDestroy(() => this.undo.dismiss());
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      this.undo.dismiss();
+    });
+
+    // What is gone from the list (deleted elsewhere) leaves the selection. A failed load has no list to compare with.
+    effect(() => {
+      if (!this.list.hasValue()) return;
+      const ids = this.items().map((t) => t.id);
+      untracked(() => this.selection.retain(ids));
+    });
 
     // Keep refreshing only while something is still being processed.
     effect(onCleanup => {
@@ -123,6 +195,30 @@ export class HistoryList {
     });
   }
 
+  protected toggleRow(id: string, shift: boolean): void {
+    this.selection.toggle(id, { range: shift, ordered: this.shownIds() });
+  }
+
+  /** Selects the filtered recordings, or unselects them when they all are; the hidden ones are not touched. */
+  protected toggleAll(): void {
+    this.selection.setAll(this.shownIds(), this.allState() !== 'all');
+  }
+
+  /** Focus goes to "select all": the bar, where it was, is gone. */
+  protected clearSelection(): void {
+    this.selection.clear();
+    this.selectAllBox()?.nativeElement.focus();
+  }
+
+  /** Escape lets go of the selection, unless it belongs to something else: an open menu or dialog, or a text field. */
+  protected onEscape(event: Event): void {
+    if (!this.selectedItems().length) return;
+    if (event.target instanceof Element && event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
+    // This runs before the menu's own handler closes it, so an open one is still in the page.
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    this.selection.clear();
+  }
+
   /**
    * Gives these recordings the color (null removes it) with one request, then offers to undo it.
    * Recordings that already have it are left out. Also used by the bulk bar.
@@ -138,24 +234,105 @@ export class HistoryList {
     }
     if (!before.size) return;
 
-    let result: BulkOrganizeResult;
-    try {
-      result = await lastValueFrom(this.api.bulkOrganize(this.colorRequest([...before.keys()], colorId)));
-    } catch {
-      this.messages.add({ severity: 'error', summary: 'Renk değiştirilemedi.' });
-      return;
-    }
-    this.list.reload();
-
-    const warn = (detail: string) => this.messages.add({ severity: 'warn', summary: 'Bazı kayıtlar değişmedi', detail });
-    if (result.notFound.length) warn(`${result.notFound.length} kayıt bulunamadı; değişiklik uygulanmadı.`);
-    if (result.failed.length) warn(`${result.failed.length} kayıt şu an kullanımda olduğu için değiştirilemedi; tekrar deneyin.`);
-    if (!result.updated.length) return;
+    const updated = await this.organize(this.colorRequest([...before.keys()], colorId), 'Renk değiştirilemedi.');
+    if (!updated?.length) return;
 
     const name = colorId === null ? null : this.catalogStore.colorById(colorId)?.name;
-    const message = name == null ? `${result.updated.length} kayıtta renk kaldırıldı` : `${result.updated.length} kayıtta renk ‘${name}’ oldu`;
-    const restore = new Map(result.updated.map((id) => [id, before.get(id) ?? null]));
-    this.undo.offer(message, () => this.restoreColors(restore));
+    const message = name == null ? `${updated.length} kayıtta renk kaldırıldı` : `${updated.length} kayıtta renk ‘${name}’ oldu`;
+    const restore = new Map(updated.map((id) => [id, before.get(id) ?? null]));
+    this.offerUndo(message, () => this.restoreColors(restore));
+  }
+
+  /** Adds the tag to the selected recordings that lack it, or removes it from those that have it, with one request. */
+  protected async changeTag(tagId: string, add: boolean): Promise<void> {
+    const tag = this.catalogStore.tagById(tagId);
+    const ids = this.selectedItems()
+      .filter((t) => t.tagIds.includes(tagId) !== add)
+      .map((t) => t.id);
+    if (!tag || !ids.length || this.tagging) return;
+
+    this.tagging = true;
+    let updated: string[] | null;
+    try {
+      updated = await this.organize(this.tagRequest(ids, tagId, add), 'Etiket değiştirilemedi.');
+    } finally {
+      this.tagging = false;
+    }
+    if (!updated?.length) return;
+
+    const message = add ? `${updated.length} kayda ‘${tag.name}’ etiketi eklendi` : `${updated.length} kayıttan ‘${tag.name}’ etiketi çıkarıldı`;
+    // Only what was changed goes back; the rest was never different.
+    this.offerUndo(message, () => this.restoreTags(updated, tagId, !add));
+  }
+
+  /** The name was typed in the tag menu: create it, then add it to the selection. */
+  protected async createTag(name: string): Promise<void> {
+    let tag: OrganizerTag;
+    try {
+      tag = await this.catalogStore.createTag(name);
+    } catch (error) {
+      this.messages.add({ severity: 'error', summary: 'Etiket oluşturulamadı', detail: error instanceof Error ? error.message : undefined });
+      return;
+    }
+    await this.changeTag(tag.id, true);
+  }
+
+  protected confirmBulkDelete(): void {
+    const ids = this.selectedIds();
+    if (!ids.length) return;
+    this.confirm.confirm({
+      header: 'Kayıtlar silinsin mi?',
+      message: `${ids.length} kayıt ve ses dosyaları kalıcı olarak silinecek.`,
+      icon: 'pi pi-trash',
+      acceptLabel: 'Sil',
+      rejectLabel: 'Vazgeç',
+      acceptButtonProps: { severity: 'danger' },
+      rejectButtonProps: { severity: 'secondary', text: true },
+      accept: () => this.deleteAll(ids),
+    });
+  }
+
+  private async deleteAll(ids: string[]): Promise<void> {
+    let result: BulkDeleteResult;
+    try {
+      result = await lastValueFrom(this.api.bulkDelete(ids));
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'Silinemedi', detail: 'Kayıtlar silinemedi; işleniyor olabilir.' });
+      return;
+    }
+    // Deleting is the one action that ends the selection; the ones that were skipped are not left selected either.
+    this.clearSelection();
+    this.list.reload();
+    this.reportLeftovers('Bazı kayıtlar silinmedi', result, 'silinemedi');
+  }
+
+  /**
+   * Sends one organize request, reloads the list and reports what was not applied.
+   * Resolves with the updated ids, or null when the request itself failed.
+   */
+  private async organize(request: BulkOrganizeRequest, failure: string): Promise<string[] | null> {
+    let result: BulkOrganizeResult;
+    try {
+      result = await lastValueFrom(this.api.bulkOrganize(request));
+    } catch {
+      this.messages.add({ severity: 'error', summary: failure });
+      return null;
+    }
+    this.list.reload();
+    this.reportLeftovers('Bazı kayıtlar değişmedi', result, 'değiştirilemedi');
+    return result.updated;
+  }
+
+  /** What a bulk request left alone, said once per kind. `failedVerb` completes "şu an kullanımda olduğu için …". */
+  private reportLeftovers(summary: string, result: { notFound: string[]; failed: string[]; skipped?: string[] }, failedVerb: string): void {
+    const warn = (detail: string) => this.messages.add({ severity: 'warn', summary, detail });
+    if (result.notFound.length) warn(`${result.notFound.length} kayıt bulunamadı; değişiklik uygulanmadı.`);
+    if (result.skipped?.length) warn(`${result.skipped.length} kayıt işlendiği için silinmedi.`);
+    if (result.failed.length) warn(`${result.failed.length} kayıt şu an kullanımda olduğu için ${failedVerb}; tekrar deneyin.`);
+  }
+
+  private offerUndo(message: string, undo: () => Promise<void>): void {
+    if (!this.destroyed) this.undo.offer(message, undo);
   }
 
   /** A color that was deleted is shown as no color, so that is also what an undo has to restore. */
@@ -175,7 +352,20 @@ export class HistoryList {
     this.list.reload();
   }
 
+  private async restoreTags(ids: string[], tagId: string, add: boolean): Promise<void> {
+    try {
+      await lastValueFrom(this.api.bulkOrganize(this.tagRequest(ids, tagId, add)));
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'Geri alınamadı.' });
+    }
+    this.list.reload();
+  }
+
   private colorRequest(ids: string[], colorId: string | null): BulkOrganizeRequest {
     return { ids, setColor: true, colorId, addTagIds: [], removeTagIds: [] };
+  }
+
+  private tagRequest(ids: string[], tagId: string, add: boolean): BulkOrganizeRequest {
+    return { ids, setColor: false, colorId: null, addTagIds: add ? [tagId] : [], removeTagIds: add ? [] : [tagId] };
   }
 }

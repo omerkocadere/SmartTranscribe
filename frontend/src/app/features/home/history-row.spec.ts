@@ -41,6 +41,45 @@ describe('HistoryRow', () => {
     expect(link.textContent).toContain('Ünal Bey 01');
   });
 
+  describe('selecting', () => {
+    const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+
+    it('has a checkbox named after the recording, outside the link', async () => {
+      const { el } = await render();
+      expect(box(el).getAttribute('aria-label')).toBe('Ünal Bey 01 kaydını seç');
+      expect(box(el).closest('a')).toBeNull();
+    });
+
+    it('shows whether the recording is selected', async () => {
+      const { fixture, el } = await render();
+      expect(box(el).checked).toBe(false);
+      fixture.componentRef.setInput('selected', true);
+      await fixture.whenStable();
+      expect(box(el).checked).toBe(true);
+      expect(el.getAttribute('data-selected')).not.toBeNull();
+    });
+
+    it('is shown on hover or focus only, until something is selected', async () => {
+      const { fixture, el } = await render();
+      expect(box(el).className).toContain('opacity-0');
+      expect(box(el).className).toContain('group-focus-within:opacity-100');
+      fixture.componentRef.setInput('selectionVisible', true);
+      await fixture.whenStable();
+      expect(box(el).className).not.toContain('opacity-0');
+    });
+
+    it('reports a click, and whether Shift was held, without opening the recording', async () => {
+      const { fixture, el } = await render();
+      const toggles: { shift: boolean }[] = [];
+      fixture.componentInstance.toggle.subscribe((t) => toggles.push(t));
+
+      box(el).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      box(el).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+
+      expect(toggles).toEqual([{ shift: false }, { shift: true }]);
+    });
+  });
+
   describe('tags', () => {
     it('shows gray "#" badges in the order the recording carries them, not by name', async () => {
       const { el } = await render({ tagIds: ['unal', 'adil'] });
