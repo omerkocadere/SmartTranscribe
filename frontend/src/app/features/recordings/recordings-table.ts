@@ -1,6 +1,6 @@
-import { DatePipe } from '@angular/common';
+import { formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -73,11 +73,12 @@ interface Row {
   color: { id: string; name: string; hex: string } | null;
   /** In the order the recording carries them; tags that were deleted are skipped. */
   tags: OrganizerTag[];
+  /** dd.MM.yyyy HH:mm */
+  date: string;
   duration: string | null;
   statusText: string;
   severity: TagSeverity;
   inProgress: boolean;
-  selected: boolean;
 }
 
 /**
@@ -92,7 +93,7 @@ interface Row {
  */
 @Component({
   selector: 'app-recordings-table',
-  imports: [RouterLink, DatePipe, FormsModule, TableModule, Button, Checkbox, Listbox, Popover, Tag, SearchField, ColorMenu, BulkBar, ManageDialog],
+  imports: [RouterLink, FormsModule, TableModule, Button, Checkbox, Listbox, Popover, Tag, SearchField, ColorMenu, BulkBar, ManageDialog],
   host: {
     class: 'block',
     // Room under the last row for the bulk bar, which is stuck to the bottom of the screen.
@@ -120,6 +121,8 @@ interface Row {
 
       <p-table
         [value]="rows()"
+        dataKey="item.id"
+        [rowTrackBy]="trackRow"
         [lazy]="true"
         [paginator]="true"
         [rows]="page().rows"
@@ -259,7 +262,7 @@ interface Row {
           <tr
             tabindex="0"
             [attr.data-id]="row.item.id"
-            [attr.data-selected]="row.selected ? '' : null"
+            [attr.data-selected]="selectedIdSet().has(row.item.id) ? '' : null"
             class="cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary data-selected:bg-primary/10!"
             (click)="openRow($event, row.item.id)"
             (keydown.enter)="openRowFromKeyboard($event, row.item.id)"
@@ -268,7 +271,7 @@ interface Row {
             <td data-color-line [style.box-shadow]="row.color ? 'inset 4px 0 0 ' + row.color.hex : null">
               <p-checkbox
                 [binary]="true"
-                [ngModel]="row.selected"
+                [ngModel]="selectedIdSet().has(row.item.id)"
                 [ariaLabel]="row.item.name + ' kaydını seç'"
                 (mousedown)="$event.shiftKey && $event.preventDefault()"
                 (click)="toggleRow(row.item.id, $event.shiftKey)"
@@ -281,7 +284,7 @@ interface Row {
                 [text]="true"
                 [pt]="dialogButtonPt"
                 [ariaLabel]="'Rengi değiştir: ' + (row.color?.name ?? 'Renk yok')"
-                (onClick)="colorMenu.toggle($event)"
+                (onClick)="toggleColor(row.item.id, $event)"
               >
                 @if (row.color; as c) {
                   <span class="size-2 shrink-0 rounded-full" [style.background]="c.hex" aria-hidden="true"></span>
@@ -290,7 +293,6 @@ interface Row {
                   <span class="text-surface-400" aria-hidden="true">—</span>
                 }
               </p-button>
-              <app-color-menu #colorMenu [current]="row.color?.id ?? null" (pick)="setColor([row.item.id], $event)" />
             </td>
             <!-- Plain text: the row is what opens the recording. The hidden hint tells keyboard and screen reader users how. -->
             <td class="max-w-72">
@@ -306,7 +308,7 @@ interface Row {
                 </span>
               }
             </td>
-            <td class="font-mono text-xs whitespace-nowrap text-surface-300">{{ row.item.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
+            <td class="font-mono text-xs whitespace-nowrap text-surface-300">{{ row.date }}</td>
             @if (!compact()) {
               <td class="font-mono text-xs text-surface-300">{{ row.duration ?? '—' }}</td>
             }
@@ -321,15 +323,8 @@ interface Row {
                   [rounded]="true"
                   [pt]="dialogButtonPt"
                   [ariaLabel]="'Not: ' + row.item.name"
-                  (onClick)="toggleNote(notePopover, $event)"
+                  (onClick)="toggleNote(row.item.id, $event)"
                 />
-                <p-popover #notePopover [ariaLabel]="row.item.name + ' notu'" (onHide)="noteClosed(notePopover)">
-                  <div class="flex w-72 max-w-full flex-col gap-3">
-                    <p data-note class="text-sm break-words whitespace-pre-line text-surface-100">{{ row.item.note }}</p>
-                    <!-- The popover moves focus to its [autofocus] element, so keyboard users land inside it. -->
-                    <a autofocus [routerLink]="['/t', row.item.id]" class="self-start rounded text-sm text-primary underline underline-offset-4">Düzenle</a>
-                  </div>
-                </p-popover>
               }
             </td>
             <td><p-tag [value]="row.statusText" [severity]="row.severity" [rounded]="true" /></td>
@@ -376,6 +371,18 @@ interface Row {
       />
     }
 
+    <!-- One color menu and one note popover for the whole table, opened next to the row's button: none per row. -->
+    <app-color-menu [current]="colorTarget()?.colorId ?? null" (pick)="pickColor($event)" />
+    <p-popover [ariaLabel]="(noteTarget()?.name ?? '') + ' notu'" (onHide)="noteClosed()">
+      @if (noteTarget(); as item) {
+        <div class="flex w-72 max-w-full flex-col gap-3">
+          <p data-note class="text-sm break-words whitespace-pre-line text-surface-100">{{ item.note }}</p>
+          <!-- The popover moves focus to its [autofocus] element, so keyboard users land inside it. -->
+          <a autofocus [routerLink]="['/t', item.id]" class="self-start rounded text-sm text-primary underline underline-offset-4">Düzenle</a>
+        </div>
+      }
+    </p-popover>
+
     <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" (closed)="manageClosed()" />
   `,
 })
@@ -397,6 +404,7 @@ export class RecordingsTable {
   /** What to say when there is no recording at all. */
   readonly emptyText = input('Henüz döküm yok.');
 
+  private readonly locale = inject(LOCALE_ID);
   protected readonly list = rxResource({ stream: () => this.api.list() });
   protected readonly items = computed<TranscriptSummary[]>(() => (this.list.hasValue() ? this.list.value() : []));
 
@@ -434,9 +442,9 @@ export class RecordingsTable {
     return this.selectedItems().filter((t) => !visible.has(t.id)).length;
   });
 
+  /** One view model per row, built once per data change (not per render); the selection is looked up separately. */
   protected readonly rows = computed<Row[]>(() => {
     const catalog = this.catalogStore.catalog();
-    const selected = this.selection.ids();
     const first = this.first();
     return this.shown()
       .slice(first, first + this.page().rows)
@@ -447,14 +455,27 @@ export class RecordingsTable {
           item,
           color: color ? { id: color.id, name: color.name, hex: TONES[color.tone].hex } : null,
           tags: item.tagIds.flatMap((id) => catalog.tags.find((t) => t.id === id) ?? []),
+          date: formatDate(item.createdAt, 'dd.MM.yyyy HH:mm', this.locale),
           duration: durationSeconds === null ? null : formatClock(durationSeconds * 1000),
           statusText: status === 'transcribing' && partsTotal > 1 ? `${STATUS_LABELS[status]} ${partsDone}/${partsTotal}` : STATUS_LABELS[status],
           severity: SEVERITY[status],
           inProgress: isInProgress(status),
-          selected: selected.has(item.id),
         };
       });
   });
+  protected readonly trackRow = (_: number, row: Row) => row.item.id;
+  protected readonly selectedIdSet = this.selection.ids;
+
+  /** The recording whose note / color menu is open; the shared popover and menu follow it. */
+  private readonly noteId = signal<string | null>(null);
+  private readonly colorId = signal<string | null>(null);
+  protected readonly noteTarget = computed(() => this.items().find((t) => t.id === this.noteId()) ?? null);
+  protected readonly colorTarget = computed(() => {
+    const item = this.items().find((t) => t.id === this.colorId());
+    return item ? { id: item.id, colorId: this.shownColorId(item) } : null;
+  });
+  private readonly notePopover = viewChild.required(Popover);
+  private readonly colorMenu = viewChild.required(ColorMenu);
 
   protected readonly columnCount = computed(() => (this.compact() ? 8 : 9));
   protected readonly tablePt = computed(() => ({ table: { 'aria-labelledby': this.labelledBy() ?? null } }));
@@ -662,15 +683,26 @@ export class RecordingsTable {
     this.clearSelection();
   }
 
-  protected toggleNote(popover: Popover, event: Event): void {
+  protected toggleNote(id: string, event: Event): void {
     this.noteTrigger = event.currentTarget as HTMLElement;
-    popover.toggle(event);
+    this.noteId.set(id);
+    this.notePopover().toggle(event);
+  }
+
+  protected toggleColor(id: string, event: Event): void {
+    this.colorId.set(id);
+    this.colorMenu().toggle(event);
+  }
+
+  protected pickColor(colorId: string | null): void {
+    const target = this.colorTarget();
+    if (target) void this.setColor([target.id], colorId);
   }
 
   /** Closing with Escape leaves focus inside a popover that is about to vanish; put it back on the note button. A click elsewhere keeps its own focus. */
-  protected noteClosed(popover: Popover): void {
+  protected noteClosed(): void {
     const active = document.activeElement;
-    if (!active || active === document.body || popover.container?.contains(active)) this.noteTrigger?.focus();
+    if (!active || active === document.body || this.notePopover().container?.contains(active)) this.noteTrigger?.focus();
   }
 
   /**

@@ -27,7 +27,8 @@ class Host {
   readonly open = signal(false);
 }
 
-describe('ManageDialog', () => {
+// Each test renders the dialog with two PrimeNG tables in jsdom; on a busy machine the default 5 s is too tight.
+describe('ManageDialog', { timeout: 30_000 }, () => {
   let http: HttpTestingController;
   let confirm: ConfirmationService;
 

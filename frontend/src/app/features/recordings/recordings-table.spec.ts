@@ -478,6 +478,28 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
       expect(second.querySelector<HTMLElement>('td[data-color-line]')!.style.boxShadow).toBe('');
     });
 
+    it('has one color menu and one note popover for the whole table, not one per row', async () => {
+      const many = Array.from({ length: 12 }, (_, i) => summary('ready', { id: `n${i}`, name: `Notlu ${i}`, note: `not ${i}` }));
+      const { el } = await open('/', many);
+      expect(el.querySelectorAll('tbody tr[data-id]')).toHaveLength(12);
+      expect(el.querySelectorAll('app-color-menu')).toHaveLength(1);
+      // The color menu's own popover and the note popover.
+      expect(el.querySelectorAll('p-popover')).toHaveLength(2);
+      expect(el.querySelectorAll('tbody p-popover, tbody app-color-menu')).toHaveLength(0);
+    });
+
+    it('opens the shared note popover with the note of the row whose button was pressed', async () => {
+      const { rows, settle } = await open('/', [
+        summary('ready', { id: 'a', name: 'Birinci', note: 'ilk not', createdAt: '2026-10-20T10:00:00+03:00' }),
+        summary('ready', { id: 'b', name: 'İkinci', note: 'ikinci not', createdAt: '2026-10-19T10:00:00+03:00' }),
+      ]);
+      rows()[1].querySelector<HTMLButtonElement>('button[aria-label="Not: İkinci"]')!.click();
+      await settle();
+      const popover = document.body.querySelector<HTMLElement>('.p-popover[role="dialog"]')!;
+      expect(popover.getAttribute('aria-label')).toBe('İkinci notu');
+      expect(popover.querySelector('[data-note]')!.textContent).toBe('ikinci not');
+    });
+
     it('ignores a color that is no longer in the catalog', async () => {
       const { rows } = await open('/', [summary('ready', { id: '9', name: 'Eski', colorId: 'gone' })]);
       expect(rows()[0].querySelector<HTMLElement>('td[data-color-line]')!.style.boxShadow).toBe('');
