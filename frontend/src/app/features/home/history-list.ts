@@ -1,4 +1,5 @@
-import { Component, computed, DestroyRef, effect, ElementRef, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BulkDeleteResult, BulkOrganizeRequest, BulkOrganizeResult, isInProgress, OrganizerTag, TranscriptSummary } from '@core/api/models';
@@ -6,6 +7,8 @@ import { TranscriptsApi } from '@core/api/transcripts-api';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { UndoService } from '@core/organizer/undo';
 import { ConfirmationService, MessageService } from 'primeng/api';
+import { Button } from 'primeng/button';
+import { Checkbox } from 'primeng/checkbox';
 import { lastValueFrom } from 'rxjs';
 import { ManageDialog } from '../organizer/manage-dialog';
 import { BulkBar } from './bulk-bar';
@@ -19,7 +22,7 @@ const ERROR_RETRY_MS = 5000;
 
 @Component({
   selector: 'app-history-list',
-  imports: [FilterBar, HistoryRow, BulkBar, ManageDialog],
+  imports: [FilterBar, HistoryRow, BulkBar, ManageDialog, Button, Checkbox, FormsModule],
   host: {
     class: 'block',
     // Room under the last row for the bulk bar, which is stuck to the bottom of the screen.
@@ -47,24 +50,23 @@ const ERROR_RETRY_MS = 5000;
         @if (!shown().length) {
           <div class="rounded-2xl border border-surface-800 px-6 py-10 text-center">
             <p class="text-surface-400">Bu filtreyle kayıt yok</p>
-            <button type="button" class="mt-3 rounded text-sm text-primary underline underline-offset-4" (click)="clearFilters()">Filtreleri temizle</button>
+            <p-button class="mt-3 block" label="Filtreleri temizle" size="small" link (onClick)="clearFilters()" />
           </div>
         } @else {
           @if (filtered()) {
             <p class="mb-2 flex flex-wrap items-baseline gap-x-3 font-mono text-xs text-surface-400">
               <span aria-live="polite">{{ items().length }} kayıttan {{ shown().length }} tanesi gösteriliyor</span>
-              <button type="button" class="rounded text-primary underline underline-offset-4" (click)="clearFilters()">Filtreleri temizle</button>
+              <p-button label="Filtreleri temizle" size="small" link (onClick)="clearFilters()" />
             </p>
           }
           <label class="mb-2 flex w-fit cursor-pointer items-center gap-3 pl-5 text-sm text-surface-300">
-            <input
-              #selectAllBox
+            <p-checkbox
               data-select-all
-              type="checkbox"
-              class="size-4 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              [checked]="allState() === 'all'"
+              [binary]="true"
+              [ngModel]="allState() === 'all'"
               [indeterminate]="allState() === 'some'"
-              (change)="toggleAll()"
+              [pt]="selectAllPt()"
+              (onChange)="toggleAll()"
             />
             Tümünü seç
           </label>
@@ -136,7 +138,9 @@ export class HistoryList {
   });
   /** The manage dialog is open. */
   protected readonly managing = signal(false);
-  private readonly selectAllBox = viewChild<ElementRef<HTMLInputElement>>('selectAllBox');
+  private readonly selectAllBox = viewChild(Checkbox);
+  /** PrimeNG draws the dash itself; the input's own `indeterminate` is what tells assistive technology it is "mixed". */
+  protected readonly selectAllPt = computed(() => ({ input: { indeterminate: this.allState() === 'some' } }));
 
   /** A bulk request that comes back after the list was left must not offer an undo of a page that is gone. */
   private destroyed = false;
@@ -218,7 +222,7 @@ export class HistoryList {
   /** Focus goes to "select all": the bar, where it was, is gone. */
   protected clearSelection(): void {
     this.selection.clear();
-    this.selectAllBox()?.nativeElement.focus();
+    this.selectAllBox()?.focus();
   }
 
   /** Escape lets go of the selection, unless it belongs to something else: an open menu or dialog, or a text field. */

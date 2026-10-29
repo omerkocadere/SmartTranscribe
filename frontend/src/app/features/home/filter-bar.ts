@@ -1,11 +1,15 @@
 import { Component, computed, DestroyRef, effect, inject, input, model, output, signal, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
+import { Button } from 'primeng/button';
 import { InputText } from 'primeng/inputtext';
+import { Select } from 'primeng/select';
+import { ToggleButton } from 'primeng/togglebutton';
 import { ListQuery, SortKey, toQueryParams } from './list-query';
 
-const SORT_OPTIONS: readonly { value: SortKey; label: string }[] = [
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'yeni', label: 'Yeniden eskiye' },
   { value: 'eski', label: 'Eskiden yeniye' },
   { value: 'renk', label: 'Renge göre' },
@@ -14,11 +18,9 @@ const SORT_OPTIONS: readonly { value: SortKey; label: string }[] = [
 
 const SEARCH_DELAY_MS = 250;
 
-const CHIP = 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-const CHIP_PRESSED = 'border-primary bg-primary/15 text-surface-0';
-const CHIP_IDLE = 'border-surface-700 bg-surface-900 text-surface-200 hover:border-surface-500';
-// "Soluk" without dropping below AA: a quieter text color rather than opacity.
-const CHIP_EMPTY = 'border-surface-800 bg-surface-900 text-surface-400 hover:border-surface-600';
+// A chip with nothing behind it is "soluk" without dropping below AA: a quieter text color rather than opacity.
+const CHIP = 'rounded-full';
+const CHIP_EMPTY = 'text-surface-400';
 
 /** Two queries with the same key produce the same URL. */
 const queryKey = (q: ListQuery): string => JSON.stringify(toQueryParams(q));
@@ -45,7 +47,7 @@ interface ChipGroup {
 /** Color and tag filters with live counts, plus search and sort. The query it edits lives in the URL (see HistoryList). */
 @Component({
   selector: 'app-filter-bar',
-  imports: [InputText],
+  imports: [InputText, Select, ToggleButton, Button, FormsModule],
   host: { class: 'mb-4 flex flex-col gap-3' },
   template: `
     <div class="flex flex-wrap items-center gap-3">
@@ -58,22 +60,15 @@ interface ChipGroup {
         [value]="search()"
         (input)="onSearch($event)"
       />
-      <select
-        class="rounded-md border border-surface-700 bg-surface-950 px-3 py-2 text-sm leading-tight text-surface-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        aria-label="Sırala"
-        (change)="onSort($event)"
-      >
-        @for (option of sortOptions; track option.value) {
-          <option [value]="option.value" [selected]="option.value === query().sort">{{ option.label }}</option>
-        }
-      </select>
-      <button
-        type="button"
-        class="ml-auto rounded text-sm text-primary underline underline-offset-4 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        (click)="manage.emit()"
-      >
-        Renkleri ve etiketleri yönet
-      </button>
+      <p-select
+        ariaLabel="Sırala"
+        [options]="sortOptions"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="query().sort"
+        (onChange)="onSort($event.value)"
+      />
+      <p-button class="ml-auto" label="Renkleri ve etiketleri yönet" severity="secondary" size="small" link (onClick)="manage.emit()" />
     </div>
 
     @for (group of groups(); track group.id) {
@@ -81,12 +76,18 @@ interface ChipGroup {
         <span [id]="group.id" class="w-14 shrink-0 text-xs font-medium tracking-wide text-surface-400 uppercase">{{ group.label }}</span>
         <div role="group" [attr.aria-labelledby]="group.id" class="flex flex-wrap gap-2">
           @for (chip of group.chips; track chip.key) {
-            <button type="button" [class]="chip.class" [attr.aria-pressed]="chip.pressed" (click)="chip.toggle()">
-              @if (chip.hex) {
-                <span class="size-2 rounded-full" [style.background]="chip.hex" aria-hidden="true"></span>
-              }
-              {{ chip.label }} · {{ chip.count }}
-            </button>
+            <!-- The pressed state shows as PrimeNG's checked look plus a check mark, never as color alone. -->
+            <p-togglebutton [class]="chip.class" [ngModel]="chip.pressed" size="small" (onChange)="chip.toggle()">
+              <ng-template #content let-pressed>
+                @if (pressed) {
+                  <i class="pi pi-check text-xs" aria-hidden="true"></i>
+                }
+                @if (chip.hex) {
+                  <span class="size-2 rounded-full" [style.background]="chip.hex" aria-hidden="true"></span>
+                }
+                {{ chip.label }} · {{ chip.count }}
+              </ng-template>
+            </p-togglebutton>
           }
         </div>
       </div>
@@ -146,7 +147,7 @@ export class FilterBar {
       count,
       pressed,
       hex,
-      class: `${CHIP} ${pressed ? CHIP_PRESSED : count === 0 ? CHIP_EMPTY : CHIP_IDLE}`,
+      class: !pressed && count === 0 ? `${CHIP} ${CHIP_EMPTY}` : CHIP,
       toggle,
     });
 
@@ -227,8 +228,7 @@ export class FilterBar {
     this.searchTimer = setTimeout(() => this.write((q) => ({ ...q, q: text })), SEARCH_DELAY_MS);
   }
 
-  protected onSort(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value;
+  protected onSort(value: SortKey): void {
     const sort = SORT_OPTIONS.find((o) => o.value === value)?.value;
     if (sort) this.write((q) => ({ ...q, sort }));
   }

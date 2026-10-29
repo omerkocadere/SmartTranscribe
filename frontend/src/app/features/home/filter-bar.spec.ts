@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { summary } from '../../testing/fixtures';
+import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { FilterBar } from './filter-bar';
 import { EMPTY_QUERY, ListQuery } from './list-query';
 
@@ -31,6 +32,7 @@ const ITEMS: TranscriptSummary[] = [
 ];
 
 describe('FilterBar', () => {
+  supportOverlaysInJsdom();
   let http: HttpTestingController;
 
   beforeEach(() => {
@@ -53,7 +55,7 @@ describe('FilterBar', () => {
   }
 
   const buttons = (fixture: ComponentFixture<FilterBar>) =>
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button[aria-pressed]'));
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('p-togglebutton[aria-pressed]'));
   const chip = (fixture: ComponentFixture<FilterBar>, name: string) => {
     const found = buttons(fixture).find((b) => b.textContent!.trim().startsWith(name));
     if (!found) throw new Error(`No chip starting with "${name}"`);
@@ -66,7 +68,7 @@ describe('FilterBar', () => {
       (g) => el.querySelector(`#${g.getAttribute('aria-labelledby')}`)?.textContent?.trim() === label,
     )!;
   };
-  const names = (el: HTMLElement) => Array.from(el.querySelectorAll('button')).map((b) => b.textContent!.replace(/\s+/g, ' ').trim());
+  const names = (el: HTMLElement) => Array.from(el.querySelectorAll('p-togglebutton')).map((b) => b.textContent!.replace(/\s+/g, ' ').trim());
 
   async function click(fixture: ComponentFixture<FilterBar>, name: string) {
     chip(fixture, name).click();
@@ -101,7 +103,8 @@ describe('FilterBar', () => {
       const fixture = await render();
       expect(chip(fixture, 'Yapıldı').classList).toContain('text-surface-400');
       expect(chip(fixture, 'Önemli').classList).not.toContain('text-surface-400');
-      expect(chip(fixture, 'Yapıldı').disabled).toBe(false);
+      expect(chip(fixture, 'Yapıldı').getAttribute('data-p-disabled')).not.toBe('true');
+      expect(chip(fixture, 'Yapıldı').tabIndex).toBe(0);
     });
 
     it('has a "Renkleri ve etiketleri yönet" button', async () => {
@@ -350,23 +353,35 @@ describe('FilterBar', () => {
   });
 
   describe('sort', () => {
-    const select = (fixture: ComponentFixture<FilterBar>) => (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('select[aria-label="Sırala"]')!;
+    const select = (fixture: ComponentFixture<FilterBar>) => (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('p-select')!;
+    const open = async (fixture: ComponentFixture<FilterBar>) => {
+      select(fixture).querySelector<HTMLElement>('[role="combobox"]')!.click();
+      await fixture.whenStable();
+    };
+    const options = () => Array.from(document.body.querySelectorAll<HTMLElement>('p-select-item li[role="option"], li[role="option"]'));
+
+    afterEach(() => document.body.querySelectorAll('.p-select-overlay').forEach((e) => e.remove()));
 
     it('offers the four orders', async () => {
       const fixture = await render();
-      expect(Array.from(select(fixture).options).map((o) => o.textContent!.trim())).toEqual(['Yeniden eskiye', 'Eskiden yeniye', 'Renge göre', 'İsme göre']);
+      await open(fixture);
+      expect(options().map((o) => o.textContent!.trim())).toEqual(['Yeniden eskiye', 'Eskiden yeniye', 'Renge göre', 'İsme göre']);
+    });
+
+    it('is named "Sırala"', async () => {
+      const fixture = await render();
+      expect(select(fixture).querySelector('[role="combobox"]')!.getAttribute('aria-label')).toBe('Sırala');
     });
 
     it('shows the current order', async () => {
       const fixture = await render({ ...EMPTY_QUERY, sort: 'renk' });
-      expect(select(fixture).selectedOptions[0].textContent!.trim()).toBe('Renge göre');
+      expect(select(fixture).querySelector('[role="combobox"]')!.textContent!.trim()).toBe('Renge göre');
     });
 
     it('changes the sort of the query', async () => {
       const fixture = await render();
-      const el = select(fixture);
-      el.value = 'isim';
-      el.dispatchEvent(new Event('change'));
+      await open(fixture);
+      options().find((o) => o.textContent!.trim() === 'İsme göre')!.click();
       await fixture.whenStable();
       expect(fixture.componentInstance.query().sort).toBe('isim');
     });

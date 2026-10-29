@@ -1,14 +1,9 @@
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, input, output } from '@angular/core';
 import { TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { Button } from 'primeng/button';
 import { ColorMenu } from './color-menu';
 import { TagMenu } from './tag-menu';
-
-const BUTTON =
-  'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-const NEUTRAL = `${BUTTON} border-surface-700 text-surface-0`;
-const DANGER = `${BUTTON} border-red-400/50 text-red-300`;
-const QUIET = `${BUTTON} border-transparent text-surface-200`;
 
 /** CSS variable with the bar's height, so whatever else sits at the bottom of the screen (the undo toast) can stay above it. */
 const HEIGHT_VAR = '--bulk-bar-h';
@@ -19,7 +14,7 @@ const HEIGHT_VAR = '--bulk-bar-h';
  */
 @Component({
   selector: 'app-bulk-bar',
-  imports: [ColorMenu, TagMenu],
+  imports: [ColorMenu, TagMenu, Button],
   host: {
     class: 'fixed inset-x-0 bottom-0 z-40 border-t border-surface-700 bg-surface-900',
     role: 'region',
@@ -34,18 +29,14 @@ const HEIGHT_VAR = '--bulk-bar-h';
         }
       </span>
 
-      <button type="button" [class]="neutral" aria-haspopup="dialog" (click)="colorMenu.toggle($event)">
-        Renk <i class="pi pi-angle-down text-xs" aria-hidden="true"></i>
-      </button>
+      <p-button label="Renk" icon="pi pi-angle-down" iconPos="right" severity="secondary" [outlined]="true" [pt]="dialogPt" (onClick)="colorMenu.toggle($event)" />
       <app-color-menu #colorMenu [current]="commonColor()" (pick)="colorChange.emit($event)" />
 
-      <button type="button" [class]="neutral" aria-haspopup="dialog" (click)="tagMenu.toggle($event)">
-        Etiket <i class="pi pi-angle-down text-xs" aria-hidden="true"></i>
-      </button>
+      <p-button label="Etiket" icon="pi pi-angle-down" iconPos="right" severity="secondary" [outlined]="true" [pt]="dialogPt" (onClick)="tagMenu.toggle($event)" />
       <app-tag-menu #tagMenu [items]="items()" (add)="tagAdd.emit($event)" (remove)="tagRemove.emit($event)" (create)="tagCreate.emit($event)" />
 
-      <button type="button" [class]="danger" (click)="remove.emit()">Sil</button>
-      <button type="button" [class]="quiet" (click)="clear.emit()">Seçimi bırak</button>
+      <p-button label="Sil" severity="danger" [outlined]="true" (onClick)="remove.emit()" />
+      <p-button label="Seçimi bırak" severity="secondary" [text]="true" (onClick)="clear.emit()" />
     </div>
   `,
 })
@@ -67,9 +58,8 @@ export class BulkBar {
   readonly remove = output<void>();
   readonly clear = output<void>();
 
-  protected readonly neutral = NEUTRAL;
-  protected readonly danger = DANGER;
-  protected readonly quiet = QUIET;
+  /** PrimeNG's button has no input for it: these two open a popover. */
+  protected readonly dialogPt = { root: { 'aria-haspopup': 'dialog' } };
 
   /** The color they all show, if it is one; a color that left the catalog shows as none. */
   protected readonly commonColor = computed(() => {

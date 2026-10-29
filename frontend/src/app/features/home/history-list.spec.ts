@@ -11,7 +11,7 @@ import { UndoService } from '@core/organizer/undo';
 import { UndoToast } from '@core/organizer/undo-toast';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { summary } from '../../testing/fixtures';
-import { tolerateJsdomStyleErrors } from '../../testing/jsdom-style';
+import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { HistoryList } from './history-list';
 
 const CATALOG: OrganizerCatalog = {
@@ -28,7 +28,7 @@ const CATALOG: OrganizerCatalog = {
 class Host {}
 
 describe('HistoryList', () => {
-  tolerateJsdomStyleErrors();
+  supportOverlaysInJsdom();
   let http: HttpTestingController;
 
   beforeEach(() => {
@@ -142,7 +142,7 @@ describe('HistoryList', () => {
       const rows = () => Array.from(el.querySelectorAll('li'));
       const rowNames = () => rows().map((r) => r.querySelector('a span.truncate')!.textContent!.trim());
       const button = (label: string) => Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === label);
-      const chip = (name: string) => Array.from(el.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')).find((b) => b.textContent!.trim().startsWith(name))!;
+      const chip = (name: string) => Array.from(el.querySelectorAll<HTMLElement>('p-togglebutton[aria-pressed]')).find((b) => b.textContent!.trim().startsWith(name))!;
       return { harness, el, rows, rowNames, button, chip, router: TestBed.inject(Router) };
     }
 
@@ -461,8 +461,8 @@ describe('HistoryList', () => {
 
       async function openList(url = '/', items = RECORDS) {
         const page = await open(url, items);
-        const tick = (name: string) => page.el.querySelector<HTMLInputElement>(`input[aria-label="${name} kaydını seç"]`)!;
-        const selectAll = () => page.el.querySelector<HTMLInputElement>('input[data-select-all]')!;
+        const tick = (name: string) => page.el.querySelector<HTMLInputElement>(`p-checkbox input[aria-label="${name} kaydını seç"]`)!;
+        const selectAll = () => page.el.querySelector<HTMLInputElement>('p-checkbox[data-select-all] input')!;
         const count = () => page.el.querySelector('[data-count]')?.textContent!.replace(/\s+/g, ' ').trim() ?? null;
         const list = () => page.harness.fixture.debugElement.query(By.directive(HistoryList)).componentInstance as Internals;
         const settle = () => page.harness.fixture.whenStable();
@@ -496,9 +496,10 @@ describe('HistoryList', () => {
 
       it('shows the checkbox of every row once one is selected', async () => {
         const page = await openList();
-        expect(page.tick('Toplantı').className).toContain('opacity-0');
+        // The PrimeNG checkbox element carries the classes that show and hide it.
+        expect(page.tick('Toplantı').closest('p-checkbox')!.className).toContain('opacity-0');
         await page.select('Telefon');
-        expect(page.tick('Toplantı').className).not.toContain('opacity-0');
+        expect(page.tick('Toplantı').closest('p-checkbox')!.className).not.toContain('opacity-0');
       });
 
       it('drops a selected recording that is gone from the next refresh', async () => {
@@ -1004,7 +1005,7 @@ describe('HistoryList', () => {
     it('has no filter bar before there is any recording', async () => {
       const { el } = await open('/', []);
       expect(el.textContent).toContain('Henüz döküm yok');
-      expect(el.querySelector('button[aria-pressed]')).toBeNull();
+      expect(el.querySelector('p-togglebutton[aria-pressed]')).toBeNull();
     });
   });
 });

@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { summary } from '../../testing/fixtures';
+import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { HistoryRow } from './history-row';
 
 const CATALOG: OrganizerCatalog = {
@@ -16,6 +17,7 @@ const CATALOG: OrganizerCatalog = {
 };
 
 describe('HistoryRow', () => {
+  supportOverlaysInJsdom();
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
   });
@@ -42,7 +44,9 @@ describe('HistoryRow', () => {
   });
 
   describe('selecting', () => {
-    const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>('p-checkbox input[type="checkbox"]')!;
+    /** The PrimeNG checkbox element itself: it carries the classes that show and hide it. */
+    const host = (el: HTMLElement) => el.querySelector<HTMLElement>('p-checkbox')!;
 
     it('has a checkbox named after the recording, outside the link', async () => {
       const { el } = await render();
@@ -61,11 +65,11 @@ describe('HistoryRow', () => {
 
     it('is shown on hover or focus only, until something is selected', async () => {
       const { fixture, el } = await render();
-      expect(box(el).className).toContain('opacity-0');
-      expect(box(el).className).toContain('group-focus-within:opacity-100');
+      expect(host(el).className).toContain('opacity-0');
+      expect(host(el).className).toContain('group-focus-within:opacity-100');
       fixture.componentRef.setInput('selectionVisible', true);
       await fixture.whenStable();
-      expect(box(el).className).not.toContain('opacity-0');
+      expect(host(el).className).not.toContain('opacity-0');
     });
 
     it('reports a click, and whether Shift was held, without opening the recording', async () => {

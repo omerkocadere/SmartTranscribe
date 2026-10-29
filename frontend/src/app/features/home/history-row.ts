@@ -1,11 +1,13 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, input, output } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { isInProgress, JobStatus, STATUS_LABELS, TranscriptSummary } from '@core/api/models';
 import { formatClock } from '@core/format/time';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
 import { Button } from 'primeng/button';
+import { Checkbox } from 'primeng/checkbox';
 import { Popover } from 'primeng/popover';
 import { Tag } from 'primeng/tag';
 import { ColorMenu } from './color-menu';
@@ -23,33 +25,33 @@ const SEVERITY: Record<JobStatus, TagSeverity> = {
 /** One recording in the history list. Deleting is the list's job (it confirms first), so the row only asks. */
 @Component({
   selector: 'li[app-history-row]',
-  imports: [RouterLink, DatePipe, Tag, Button, Popover, ColorMenu],
+  imports: [RouterLink, DatePipe, FormsModule, Tag, Button, Checkbox, Popover, ColorMenu],
   host: {
     class: 'group relative flex items-center gap-4 py-3 pr-4 pl-5 transition-colors hover:bg-surface-800/40 data-selected:bg-primary/10',
     '[attr.data-selected]': 'selected() ? "" : null',
   },
   template: `
     <!-- The stripe is the quick color button: 12 px wide so it can be hit, outside the link so a click never opens the recording. -->
-    <button
-      type="button"
-      class="absolute inset-y-0 left-0 w-3 cursor-pointer hover:bg-surface-700/50 focus-visible:bg-surface-700/50 focus-visible:outline-2 focus-visible:outline-primary"
-      aria-haspopup="menu"
-      [attr.aria-label]="'Rengi değiştir: ' + (color()?.name ?? 'Renk yok')"
-      [title]="color()?.name ?? 'Renk yok'"
-      (click)="colorMenu.toggle($event)"
+    <p-button
+      class="absolute inset-y-0 left-0 w-3"
+      [text]="true"
+      severity="secondary"
+      [pt]="stripePt()"
+      [ariaLabel]="'Rengi değiştir: ' + (color()?.name ?? 'Renk yok')"
+      (onClick)="colorMenu.toggle($event)"
     >
       @if (color(); as c) {
         <span data-color-line class="absolute inset-y-0 left-0 w-1" [style.background]="c.hex" aria-hidden="true"></span>
       }
-    </button>
+    </p-button>
     <app-color-menu #colorMenu [current]="color()?.id ?? null" (pick)="colorChange.emit($event)" />
     <!-- Outside the link, so ticking never opens the recording. Hidden until hover or focus (or always once something is selected, or on touch screens), but it keeps its place so rows do not shift. -->
-    <input
-      type="checkbox"
-      class="size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    <p-checkbox
+      class="shrink-0"
       [class]="selectionVisible() || selected() ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100'"
-      [checked]="selected()"
-      [attr.aria-label]="item().name + ' kaydını seç'"
+      [binary]="true"
+      [ngModel]="selected()"
+      [ariaLabel]="item().name + ' kaydını seç'"
       (mousedown)="$event.shiftKey && $event.preventDefault()"
       (click)="toggle.emit({ shift: $event.shiftKey })"
     />
@@ -117,6 +119,15 @@ export class HistoryRow {
   readonly toggle = output<{ shift: boolean }>();
 
   protected readonly severity = SEVERITY;
+
+  /** The stripe is a 12 px wide hit area, not a regular button: PrimeNG's own padding and radius are taken off it. */
+  protected readonly stripePt = computed(() => ({
+    root: {
+      class: 'relative h-full w-full min-w-0 rounded-none p-0',
+      'aria-haspopup': 'menu',
+      title: this.color()?.name ?? 'Renk yok',
+    },
+  }));
 
   /** A color that is no longer in the catalog shows nothing. */
   protected readonly color = computed(() => {
