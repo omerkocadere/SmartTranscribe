@@ -3,6 +3,7 @@ import { registerLocaleData } from '@angular/common';
 import localeTr from '@angular/common/locales/tr';
 import { ApplicationConfig, LOCALE_ID, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { PRIMENG_TR } from '@core/i18n/primeng-tr';
 import { SmartPreset } from '@core/theme/smart-preset';
 import { PRIMEUI_LICENSE } from '@environments/license.local';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -22,6 +23,8 @@ export const appConfig: ApplicationConfig = {
       ripple: true,
       license: PRIMEUI_LICENSE,
       overlayAppendTo: 'body',
+      // PrimeNG's own texts (empty lists, paginator, screen reader names) in Turkish.
+      translation: PRIMENG_TR,
       theme: {
         preset: SmartPreset,
         options: {

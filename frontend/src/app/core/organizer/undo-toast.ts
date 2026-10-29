@@ -32,7 +32,8 @@ const KEY = 'undo';
       <ng-template #message let-message>
         <div class="flex flex-1 items-center justify-between gap-4">
           <span>{{ message.summary }}</span>
-          <p-button label="Geri al" size="small" [text]="true" (onClick)="run()" />
+          <!-- Never wraps: a two-line "Geri al" next to a long message reads as two buttons. -->
+          <p-button class="shrink-0 whitespace-nowrap" label="Geri al" size="small" [text]="true" (onClick)="run()" />
         </div>
       </ng-template>
     </p-toast>

@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { trFold } from '@core/format/tr-fold';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
 import { MessageService } from 'primeng/api';
@@ -13,7 +14,6 @@ import { OrganizationDraft } from './organization-draft';
 
 const NOTE_MAX = 2000;
 const COUNTER_FROM = 200;
-const LOCALE = 'tr-TR';
 
 interface ColorOption {
   id: string | null;
@@ -190,7 +190,8 @@ export class OrganizePanel {
   /** The typed name, when it can become a new tag (no tag has that name yet). */
   protected readonly creatableName = computed(() => {
     const name = this.typedTag().trim();
-    const same = (a: string) => a.toLocaleLowerCase(LOCALE) === name.toLocaleLowerCase(LOCALE);
+    // Same matching as the list search and the bulk tag menu: case and accents do not count.
+    const same = (a: string) => trFold(a) === trFold(name);
     return name && !this.catalog.catalog().tags.some(t => same(t.name)) ? name : null;
   });
 

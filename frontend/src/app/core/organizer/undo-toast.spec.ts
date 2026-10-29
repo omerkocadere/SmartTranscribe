@@ -26,6 +26,8 @@ describe('UndoToast', () => {
     expect(el.querySelector('[aria-live="polite"]')!.textContent).toContain('3 kayıtta renk ‘Yapıldı’ oldu');
     expect(el.querySelector('p-toast')!.textContent).toContain('3 kayıtta renk ‘Yapıldı’ oldu');
     expect(el.querySelector('button')!.textContent!.trim()).toBe('Geri al');
+    // A long message must not squeeze it onto two lines.
+    expect(el.querySelector('p-button')!.classList).toContain('whitespace-nowrap');
     // The polite region is the one announcement; PrimeNG's own assertive alert would say it twice.
     expect(el.querySelector('[role="alert"], [aria-live="assertive"]')).toBeNull();
     undo.dismiss();

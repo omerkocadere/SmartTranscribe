@@ -287,6 +287,20 @@ describe('OrganizePanel', () => {
     expect(el.textContent).not.toContain('etiketini oluştur');
   });
 
+  it('matches an existing tag like the list search does, ignoring case and accents', async () => {
+    const { el, fixture } = await render();
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+
+    tags.show();
+    await settle(fixture);
+    const filter = el.querySelector<HTMLInputElement>('input.p-multiselect-filter')!;
+    filter.value = 'IS';
+    filter.dispatchEvent(new Event('input'));
+    await settle(fixture);
+
+    expect(el.textContent).not.toContain('etiketini oluştur');
+  });
+
   it("shows the server's refusal in a toast when the tag cannot be created", async () => {
     const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
     const { panel } = await render();
