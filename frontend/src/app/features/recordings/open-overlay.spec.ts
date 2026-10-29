@@ -33,4 +33,11 @@ describe('hasOpenOverlay', () => {
     add('<div class="p-tooltip" role="tooltip"><div class="p-tooltip-text">Not</div></div>');
     expect(hasOpenOverlay()).toBe(true);
   });
+
+  it('does not count the drawer itself or a tooltip when asked from inside the drawer, but does count a panel over it', () => {
+    add('<div class="p-drawer" role="dialog"><div>Kayıt</div></div><div class="p-tooltip" role="tooltip"><div>Not</div></div>');
+    expect(hasOpenOverlay(document, true)).toBe(false);
+    add('<div class="p-select-overlay"><ul></ul></div>');
+    expect(hasOpenOverlay(document, true)).toBe(true);
+  });
 });

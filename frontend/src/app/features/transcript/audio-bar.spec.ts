@@ -33,6 +33,27 @@ describe('AudioBar', () => {
     button.remove();
   });
 
+  it.each(['combobox', 'checkbox', 'listbox', 'option', 'menuitem', 'switch'])('Space keeps its normal meaning on a %s', (role) => {
+    // PrimeNG builds its selects, checkboxes and menus from spans and divs with these roles.
+    const control = document.createElement('span');
+    control.setAttribute('role', role);
+    control.tabIndex = 0;
+    document.body.appendChild(control);
+    const notCancelled = space(control);
+    expect(play).not.toHaveBeenCalled();
+    expect(notCancelled).toBe(true);
+    control.remove();
+  });
+
+  it('stops playing when it is destroyed', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const audio = el.querySelector('audio')!;
+    Object.defineProperty(audio, 'paused', { value: false, configurable: true });
+    TestBed.resetTestingModule();
+    expect(pause).toHaveBeenCalledOnce();
+    pause.mockRestore();
+  });
+
   it('has a position slider named "Kayıt konumu"', () => {
     expect(el.querySelector('p-slider input[type="range"]')!.getAttribute('aria-label')).toBe('Kayıt konumu');
   });

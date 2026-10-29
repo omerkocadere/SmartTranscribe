@@ -392,7 +392,7 @@ interface Row {
 
     <!-- Created when it opens (?kayit=<id>), gone when it closes. -->
     @if (drawerItem(); as item) {
-      <app-recording-drawer [item]="item" (closed)="closeDrawer()" (remove)="confirmDelete(item)" (saved)="patchRow($event)" />
+      <app-recording-drawer [item]="item" (closed)="closeDrawer()" (saved)="patchRow($event)" />
     }
 
     <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" (closed)="manageClosed()" />
@@ -768,9 +768,11 @@ export class RecordingsTable {
     this.focusSelectAll();
   }
 
-  /** Escape lets go of the selection, unless it belongs to something else: an open menu or dialog, or a text field. */
+  /** Escape lets go of the selection, unless it belongs to something else: the open drawer, a menu or dialog, or a text field. */
   protected onEscape(event: Event): void {
     if (!this.selectedItems().length) return;
+    // The drawer closes first; this runs before it is gone from the address.
+    if (this.drawerId() !== null) return;
     if (event.target instanceof Element && event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
     // This runs before the menu's own handler closes it, so an open one is still in the page.
     if (hasOpenOverlay()) return;

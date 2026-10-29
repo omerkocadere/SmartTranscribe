@@ -13,7 +13,8 @@ import { UndoService } from '@core/organizer/undo';
 import { UndoToast } from '@core/organizer/undo-toast';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialog } from 'primeng/confirmdialog';
-import { summary } from '../../testing/fixtures';
+import { Drawer } from 'primeng/drawer';
+import { detail, summary } from '../../testing/fixtures';
 import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { ListReturn } from './list-return';
 import { RecordingsTable } from './recordings-table';
@@ -172,6 +173,20 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
       summary('ready', { id: '2', name: 'Toplantı', createdAt: '2026-10-19T10:00:00+03:00' }),
       summary('ready', { id: '3', name: 'Telefon', createdAt: '2026-10-18T10:00:00+03:00', colorId: 'yapilacak' }),
     ];
+
+    /** A drawer that opens asks for its recording; this answers it. */
+    const answerDrawer = async (id: string, name: string) => {
+      const request = await vi.waitFor(() => http.expectOne((r) => r.method === 'GET' && r.url === `/api/transcripts/${id}`));
+      request.flush(detail({ id, name }));
+      await vi.waitFor(() => expect(document.body.querySelector('.p-drawer app-transcript-view h1')).not.toBeNull());
+    };
+
+    // Tests that only look at the address still open a drawer, and its recording has to be answered before the requests are verified.
+    afterEach(() => {
+      for (const request of http.match((r) => r.method === 'GET' && /^\/api\/transcripts\/[^/]+$/.test(r.url))) {
+        request.flush(detail({ id: request.request.url.split('/').pop() }));
+      }
+    });
 
     async function open(url: string, items = RECORDS, catalog = CATALOG) {
       const harness = await RouterTestingHarness.create(url);
@@ -571,22 +586,69 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
       const drawer = () => document.body.querySelector<HTMLElement>('.p-drawer');
       const drawerButton = (label: string) =>
         Array.from(drawer()?.querySelectorAll<HTMLButtonElement>('button') ?? []).find((b) => b.textContent!.trim() === label);
+      const escapeEvent = () =>
+        // PrimeNG's own handlers listen for the legacy key code.
+        new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true } as KeyboardEventInit);
+      const escape = () => document.dispatchEvent(escapeEvent());
+      const count = (el: HTMLElement) => el.querySelector('[data-count]')!.textContent!.replace(/\s+/g, ' ').trim();
+      /** Opens the drawer of record 2 on its address and answers its recording. */
+      const openTwo = async () => {
+        const opened = await open('/?kayit=2');
+        await opened.settle();
+        await vi.waitFor(() => expect(drawer()).not.toBeNull());
+        await answerDrawer('2', 'Toplantı');
+        return opened;
+      };
 
-      it('shows the recording with its organize card, and Back closes it', async () => {
+      it('shows the whole recording view, and Back closes it', async () => {
         const { rows, router, settle } = await open('/');
         rows()[1].querySelectorAll('td')[4].click();
         await settle();
 
         expect(router.url).toBe('/?kayit=2');
         await vi.waitFor(() => expect(drawer()).not.toBeNull());
-        expect(drawer()!.textContent).toContain('Toplantı');
+        await answerDrawer('2', 'Toplantı');
+        expect(drawer()!.querySelector('.p-drawer-header')!.textContent).toContain('Toplantı');
+        expect(drawer()!.querySelector('app-transcript-view h1')!.textContent).toContain('Toplantı');
+        expect(drawer()!.querySelectorAll('app-block-item').length).toBe(2);
+        expect(drawer()!.querySelector('app-audio-bar')).not.toBeNull();
         expect(drawer()!.querySelector('app-organize-panel')).not.toBeNull();
-        expect(drawer()!.querySelector('a[href="/t/2"]')!.textContent).toContain('Dökümü aç');
+        expect(drawer()!.querySelector('app-speaker-panel')).not.toBeNull();
+        // The row has the delete button; the drawer is for reading and editing.
+        expect(drawerButton('Sil')).toBeUndefined();
 
         // Back takes the drawer's entry off the address, which is what closes it.
         await router.navigateByUrl('/');
         await settle();
         expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+      });
+
+      it('is a big drawer from the right, named after the recording, with a link to its own page', async () => {
+        const { harness } = await openTwo();
+
+        // jsdom drops a width it cannot parse (min()), so what is asked of PrimeNG is what is checked.
+        expect(harness.fixture.debugElement.query(By.directive(Drawer)).componentInstance.style()).toEqual({ width: 'min(94vw, 90rem)' });
+        expect(drawer()!.className).toContain('p-drawer-right');
+        expect(drawer()!.getAttribute('role')).toBe('dialog');
+        expect(drawer()!.getAttribute('aria-modal')).toBe('true');
+        expect(drawer()!.getAttribute('aria-label')).toBe('Kayıt: Toplantı');
+        expect(harness.fixture.debugElement.query(By.directive(Drawer)).componentInstance.blockScroll()).toBe(true);
+        const link = drawer()!.querySelector<HTMLAnchorElement>('.p-drawer-header a')!;
+        expect(link.getAttribute('href')).toBe('/t/2');
+        expect(link.textContent!.trim()).toBe('Tam sayfada aç');
+      });
+
+      it('moves focus into the drawer when it opens, onto its title rather than a button', async () => {
+        await openTwo();
+        await vi.waitFor(() => expect(drawer()!.contains(document.activeElement)).toBe(true));
+        expect(document.activeElement!.textContent!.trim()).toBe('Toplantı');
+        expect(document.activeElement!.tagName).not.toBe('BUTTON');
+      });
+
+      it('keeps Tab inside the drawer: its focus trap is on', async () => {
+        await openTwo();
+        // PrimeNG's focus trap puts a hidden focusable at each end of the drawer; focus reaching one is sent to the other end.
+        expect(drawer()!.querySelectorAll(':scope > [data-p-hidden-focusable="true"]')).toHaveLength(2);
       });
 
       it('goes back in the history when closed, since opening it added an entry', async () => {
@@ -617,6 +679,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         const { settle } = await open('/?renk=yapilacak&kayit=3');
         await settle();
         await vi.waitFor(() => expect(drawer()).not.toBeNull());
+        await answerDrawer('3', 'Telefon');
         expect(drawer()!.textContent).toContain('Telefon');
         expect(TestBed.inject(ListReturn).url()).toBe('/?renk=yapilacak');
       });
@@ -628,11 +691,11 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Kayıt bulunamadı.' }));
         expect(router.url).toBe('/');
         expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        http.expectNone((r) => r.url.startsWith('/api/transcripts/'));
       });
 
       it('shows a note saved in the drawer on its row without fetching the list again', async () => {
-        const { rows, settle } = await open('/?kayit=2');
-        await settle();
+        const { rows, settle } = await openTwo();
         await vi.waitFor(() => expect(drawerButton('+ Not ekle')).toBeDefined());
         expect(rows()[1].querySelector('[data-note-icon]')).toBeNull();
 
@@ -663,30 +726,83 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         rows()[1].querySelectorAll('td')[4].click();
         await settle();
         await vi.waitFor(() => expect(drawer()).not.toBeNull());
+        await answerDrawer('2', 'Toplantı');
 
-        // PrimeNG's drawer listens for the legacy key code.
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true } as KeyboardEventInit));
+        escape();
         await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
         await settle();
 
-        expect(el.querySelector('[data-count]')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('1 kayıt seçili');
+        expect(count(el)).toBe('1 kayıt seçili');
         await vi.waitFor(() => expect(document.activeElement).toBe(rows()[1]));
       });
 
-      it('asks before deleting from the drawer, and closes it once deleted', async () => {
-        const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
-        const { router, settle } = await open('/?kayit=2');
-        await settle();
-        await vi.waitFor(() => expect(drawerButton('Sil')).toBeDefined());
+      it('lets Esc end a block edit without closing the drawer', async () => {
+        const { settle } = await openTwo();
 
-        drawerButton('Sil')!.click();
-        const done = confirm.mock.calls[0][0].accept!() as unknown as Promise<void>;
-        http.expectOne('/api/transcripts/2').flush(null);
-        await done;
-        await vi.waitFor(() => expect(router.url).toBe('/'));
-        await vi.waitFor(() => http.expectOne('/api/transcripts').flush([RECORDS[0], RECORDS[2]]));
+        drawer()!.querySelector<HTMLElement>('.p-inplace-display')!.click();
         await settle();
-        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        const editor = drawer()!.querySelector<HTMLTextAreaElement>('textarea[aria-label$="bloğunun metni"]')!;
+        expect(editor).not.toBeNull();
+
+        editor.dispatchEvent(escapeEvent());
+        await settle();
+
+        expect(drawer()!.querySelector('textarea[aria-label$="bloğunun metni"]')).toBeNull();
+        expect(document.body.querySelector('app-recording-drawer')).not.toBeNull();
+      });
+
+      it('lets Esc close an open dropdown over the drawer without closing the drawer', async () => {
+        const { settle } = await openTwo();
+        // A dropdown panel PrimeNG would have opened over the drawer.
+        document.body.insertAdjacentHTML('beforeend', '<div class="p-select-overlay"><ul><li>Konuşmacı 1</li></ul></div>');
+
+        escape();
+        await settle();
+        expect(document.body.querySelector('app-recording-drawer')).not.toBeNull();
+
+        document.body.querySelector('.p-select-overlay')!.remove();
+        escape();
+        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+      });
+
+      it('saves a block edit that is still waiting, and stops the audio, when it closes', async () => {
+        const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+        vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(false);
+        const { settle, router } = await openTwo();
+
+        drawer()!.querySelector<HTMLElement>('.p-inplace-display')!.click();
+        await settle();
+        const editor = drawer()!.querySelector<HTMLTextAreaElement>('textarea[aria-label$="bloğunun metni"]')!;
+        editor.value = 'Düzeltilmiş';
+        drawer()!.querySelector<HTMLButtonElement>('button[aria-label="Değişikliği onayla"]')!.click();
+        await settle();
+
+        await router.navigateByUrl('/');
+        await settle();
+
+        const put = http.expectOne('/api/transcripts/2/document');
+        expect(put.request.body.blocks).toEqual([{ id: 'b00001', speakerKey: 'S1', text: 'Düzeltilmiş' }]);
+        put.flush(null);
+        expect(pause).toHaveBeenCalled();
+      });
+
+      it("does not let the table's Esc let go of the selection while the drawer is open", async () => {
+        const { el, settle } = await openTwo();
+        el.querySelector<HTMLInputElement>('p-checkbox input[aria-label="Telefon kaydını seç"]')!.click();
+        await settle();
+
+        // Nothing but the table's own handler is asked: the drawer's gets no say in a text field.
+        const field = document.createElement('input');
+        document.body.appendChild(field);
+        field.dispatchEvent(escapeEvent());
+        field.remove();
+        await settle();
+        expect(count(el)).toBe('1 kayıt seçili');
+
+        // Nothing is open over the drawer: Esc closes it, and the selection still stays.
+        escape();
+        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+        expect(count(el)).toBe('1 kayıt seçili');
       });
     });
 

@@ -1,10 +1,29 @@
-import { Component, ElementRef, input, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, input, OnDestroy, output, signal, viewChild } from '@angular/core';
 import { formatClock } from '@core/format/time';
 import { FormsModule } from '@angular/forms';
 import { Button } from 'primeng/button';
 import { Slider } from 'primeng/slider';
 
 const RATES = [1, 1.25, 1.5, 2];
+/** What Space already operates when it has focus: typing, buttons, links and the widgets PrimeNG builds from spans and divs. */
+const SPACE_OWNERS = [
+  'input',
+  'textarea',
+  'select',
+  'button',
+  'a',
+  '[role="button"]',
+  '[role="combobox"]',
+  '[role="checkbox"]',
+  '[role="switch"]',
+  '[role="radio"]',
+  '[role="slider"]',
+  '[role="listbox"]',
+  '[role="option"]',
+  '[role="menuitem"]',
+  '[role="tab"]',
+  '[contenteditable="true"]',
+].join(', ');
 
 @Component({
   selector: 'app-audio-bar',
@@ -51,7 +70,7 @@ const RATES = [1, 1.25, 1.5, 2];
     </div>
   `,
 })
-export class AudioBar {
+export class AudioBar implements OnDestroy {
   readonly src = input.required<string>();
   readonly timeChange = output<number>();
 
@@ -61,6 +80,12 @@ export class AudioBar {
   protected readonly currentMs = signal(0);
   protected readonly durationMs = signal(0);
   protected readonly rate = signal(1);
+
+  /** The bar going away (the drawer closing, leaving the page) must not leave the recording playing. */
+  ngOnDestroy(): void {
+    const el = this.audio().nativeElement;
+    if (!el.paused) el.pause();
+  }
 
   seek(ms: number, play = true): void {
     const el = this.audio().nativeElement;
@@ -91,10 +116,10 @@ export class AudioBar {
     this.timeChange.emit(ms);
   }
 
-  /** Space plays/pauses unless focus is on something Space already operates (typing, buttons, links). */
+  /** Space plays/pauses unless focus is on something Space already operates (typing, buttons, links, selects, checkboxes). */
   protected onKey(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
-    const interactive = target?.closest?.('input, textarea, select, button, a, [role="button"], [contenteditable="true"]');
+    const interactive = target?.closest?.(SPACE_OWNERS);
     if (event.code === 'Space' && !interactive) {
       event.preventDefault();
       this.toggle();

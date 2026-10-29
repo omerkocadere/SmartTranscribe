@@ -57,7 +57,7 @@ export interface SpeakerOption {
               <p #text class="m-0 rounded leading-relaxed whitespace-pre-wrap text-surface-100">{{ block().text }}</p>
             </ng-template>
             <ng-template #content>
-              <div (keydown.escape)="cancel()">
+              <div (keydown.escape)="cancel($event)">
                 <textarea
                   #editor
                   pTextarea
@@ -135,7 +135,9 @@ export class BlockItem {
     this.finish(true);
   }
 
-  protected cancel(): void {
+  /** Escape in the editor only gives the edit up; it must not also close a drawer or let go of a selection behind it. */
+  protected cancel(event?: Event): void {
+    event?.stopPropagation();
     this.finish(false);
   }
 

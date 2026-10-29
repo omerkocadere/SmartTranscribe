@@ -107,6 +107,20 @@ describe('BlockItem editing', () => {
     expect(el.querySelector('textarea')).toBeNull();
   });
 
+  it('Escape ends only the edit: it does not travel on to whatever sits behind (a drawer, a selection)', async () => {
+    const { fixture, el, startEdit } = await render();
+    const textarea = await startEdit('Yeni metin');
+    const behind = vi.fn();
+    document.addEventListener('keydown', behind);
+
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    document.removeEventListener('keydown', behind);
+
+    expect(behind).not.toHaveBeenCalled();
+    expect(el.querySelector('textarea')).toBeNull();
+  });
+
   it('Escape also discards the edit while a button has focus', async () => {
     const { fixture, el, changes, startEdit, button } = await render();
     await startEdit('Yeni metin');
