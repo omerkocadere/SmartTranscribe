@@ -316,7 +316,28 @@
 - [ ] **Step 4: Yeşil** — `cd frontend && npx ng test --watch=false` → PASS.
 - [ ] **Step 5: Commit** — `feat(frontend): manage colors and tags dialog`
 
-### Task 11: Uçtan uca doğrulama
+### Task 11: Elle yazılmış kontrolleri PrimeNG bileşenlerine çevir
+
+Kullanıcı kuralı (`frontend/CLAUDE.md` → "UI Components: PrimeNG first"): PrimeNG'de karşılığı olan her kontrol PrimeNG bileşeni olmalı. Davranış (klavye, `Esc`, odak dönüşü, üç durumlu seçim, aria metinleri, Türkçe metinler) korunur; testler yeni bileşenlere göre güncellenir, gevşetilmez.
+
+**Files (en az):**
+- Modify: `frontend/src/app/features/home/color-menu.ts` → popover içinde `p-listbox` (tek seçim, renk noktası + ad item şablonu) ya da `p-menu`; "Rengi kaldır" seçeneği korunur.
+- Modify: `frontend/src/app/features/home/tag-menu.ts` → her satır `p-checkbox` (`[indeterminate]` ile üç durum), arama `pInputText`, oluşturma satırı `p-button` (text).
+- Modify: `frontend/src/app/features/home/filter-bar.ts` → sıralama `p-select`; RENK/ETİKET rozetleri `p-togglebutton` (ya da `p-button` + `aria-pressed` yalnız PrimeNG toggle uygun değilse, nedenini yorumla); arama `pInputText`.
+- Modify: `frontend/src/app/features/home/history-row.ts`, `history-list.ts` → satır ve "Tümünü seç" kutuları `p-checkbox` (`binary`, başlıkta `indeterminate`); diğer düğmeler `p-button`.
+- Modify: `frontend/src/app/features/home/bulk-bar.ts` → düğmeler `p-button`.
+- Modify: `frontend/src/app/core/organizer/undo-toast.ts` → `p-toast` (ayrı `key`, özel şablon, "Geri al" düğmesi `p-button`); 8 sn, üzerine gelince/odakta durma ve odak dönüşü davranışı korunur (PrimeNG toast'un kendi davranışı yetmiyorsa üstüne eklenir).
+- Modify: `frontend/src/app/features/transcript/block-item.ts` → konuşmacı seçimi `p-select`, metin düzenleme `pTextarea` + `autoResize` (elle yükseklik/kaydırma kodu kaldırılır; düzenlerken kaydırma çubuğu çıkmaz).
+- Tüm `frontend/src/app` içinde kalan yerel `<button>`, `<select>`, `<input type="checkbox">`, `<textarea>` ve `role="menu|menuitem|checkbox"` kullanımlarını tara; PrimeNG karşılığı olanları çevir, olmayanlarda tek satır yorumla nedenini yaz.
+
+**Interfaces:** Dışarıya açılan girdi/çıktılar (`ColorMenu.current/pick/toggle`, `TagMenu.items/add/remove/create`, `FilterBar.query/items/manage`, `HistoryRow` olayları, `UndoService`) değişmez.
+
+- [ ] **Step 1:** Her dosya için mevcut spec'leri yeni DOM'a göre güncelle (aynı davranış iddiaları), çalıştır → kırmızı.
+- [ ] **Step 2:** Bileşenleri çevir. PrimeNG API'sini `frontend/node_modules/primeng` tip tanımlarından ya da https://primeng.org belgelerinden doğrula.
+- [ ] **Step 3:** `cd frontend && npx ng test --watch=false` ve `npx ng build` → PASS; `grep` ile kalan yerel kontrol yok (gerekçeli istisnalar hariç).
+- [ ] **Step 4: Commit** — `refactor(frontend): use PrimeNG components for every control`
+
+### Task 12: Uçtan uca doğrulama
 
 **Files:** yok (yalnızca doğrulama; bulunan hata kendi görevine geri döner).
 

@@ -1,5 +1,13 @@
 You are an expert in TypeScript, Angular, and scalable web application development. You write functional, maintainable, performant, and accessible code following Angular and TypeScript best practices.
 
+## UI Components: PrimeNG first (mandatory)
+
+- Every UI control MUST be a PrimeNG 22 component when PrimeNG has one. Do NOT hand-roll controls with native elements or `role="..."` buttons.
+  - Checkbox (incl. tri-state/indeterminate) → `p-checkbox`; select/dropdown → `p-select`; multi-select → `p-multiselect`; pick lists → `p-listbox`; menus → `p-menu` / `p-tieredmenu`; floating panels → `p-popover`; toggle chips → `p-togglebutton` / `p-selectbutton`; text input → `pInputText`; textarea → `pTextarea` (with `autoResize` instead of manual height/scroll code); buttons → `p-button`; tags/badges → `p-tag` / `p-chip`; dialogs → `p-dialog` / `p-confirmdialog`; toasts → `p-toast` (custom content via its template, not a custom toast component).
+  - Native elements are allowed only when PrimeNG has no equivalent; say why in a one-line comment.
+- Before building a control, check the PrimeNG docs: the PrimeNG MCP (`primeng@primeui` plugin, enabled in `.claude/settings.json`) when it is loaded, otherwise https://primeng.org.
+- Style PrimeNG components with `class` (PrimeNG 22 has no `styleClass` input) and the existing Tailwind/`tailwindcss-primeui` tokens; don't fight the theme with custom CSS.
+
 ## TypeScript Best Practices
 
 - Use strict type checking
