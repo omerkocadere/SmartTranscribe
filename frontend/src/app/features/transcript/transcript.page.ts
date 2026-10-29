@@ -4,12 +4,12 @@ import { RouterLink } from '@angular/router';
 import { ExportFormat } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { formatClock } from '@core/format/time';
-import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
 import { AudioBar } from './audio-bar';
 import { BlockItem, SpeakerOption } from './block-item';
 import { OrganizationDraft } from './organization-draft';
 import { OrganizePanel } from './organize-panel';
+import { RetryOptions } from './retry-options';
 import { SpeakerPanel } from './speaker-panel';
 import { speakerColor } from './speaker-colors';
 import { StatusPanel } from './status-panel';
@@ -17,9 +17,15 @@ import { TranscriptState } from './transcript-state';
 
 const MANUAL_SCROLL_GRACE_MS = 3000;
 
+/**
+ * PrimeNG 22 animates a message with CSS classes on its host (its `motionOptions` input is not read), and the
+ * grow-in pushes the content below it down. `!` makes Tailwind's `animation: none` win over PrimeNG's CSS layer.
+ */
+const NO_MOTION = 'animate-none!';
+
 @Component({
   selector: 'app-transcript-page',
-  imports: [RouterLink, DatePipe, Button, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel, OrganizePanel],
+  imports: [RouterLink, DatePipe, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel, OrganizePanel, RetryOptions],
   providers: [TranscriptState, OrganizationDraft],
   host: {
     '(window:wheel)': 'lastManualScroll = now()',
@@ -83,18 +89,19 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
         </p>
       }
 
-      <app-organize-panel />
-
       <app-status-panel [detail]="d" (retry)="state.retry($event)" class="mb-6" />
+
+      @if (!hasSideColumn()) {
+        <app-organize-panel class="mb-6 max-w-sm" />
+      }
 
       @if (d.status === 'ready' && d.document) {
         @for (w of d.document.warnings; track w.code) {
-          <p-message [severity]="w.code === 'singleSpeaker' ? 'warn' : 'info'" class="mb-4">
+          <p-message [severity]="w.code === 'singleSpeaker' ? 'warn' : 'info'" [class]="noMotion + ' mb-4'">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <span>{{ w.message }}</span>
               @if (w.code === 'singleSpeaker') {
-                <p-button label="30 dakikalık parçalarla tekrar dene" size="small" link (onClick)="state.retry('chunked')" />
-                <p-button label="Kişi ayrımı olmadan tekrar dene" size="small" link (onClick)="state.retry('noDiarization')" />
+                <app-retry-options variant="links" [durationSeconds]="d.durationSeconds" (retry)="state.retry($event)" />
               }
             </div>
           </p-message>
@@ -105,7 +112,7 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
         }
 
         @if (state.saveState() === 'conflict') {
-          <p-message severity="warn" class="mb-4">Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.</p-message>
+          <p-message severity="warn" [class]="noMotion + ' mb-4'">Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.</p-message>
         }
 
         @if (state.blocks().length) {
@@ -125,9 +132,10 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
                 />
               }
             </article>
-            <aside class="lg:sticky lg:top-24 lg:self-start">
+            <aside class="flex flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
+              <app-organize-panel />
               <app-speaker-panel />
-              <p class="mt-3 px-1 text-xs text-surface-500">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
+              <p class="px-1 text-xs text-surface-500">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
             </aside>
           </div>
         } @else {
@@ -145,6 +153,7 @@ export class TranscriptPage implements OnInit {
   private readonly api = inject(TranscriptsApi);
   protected readonly audioBar = viewChild(AudioBar);
 
+  protected readonly noMotion = NO_MOTION;
   protected lastManualScroll = 0;
   protected readonly formats: { label: string; value: ExportFormat }[] = [
     { label: 'TXT', value: 'txt' },
@@ -174,6 +183,12 @@ export class TranscriptPage implements OnInit {
   ngOnInit(): void {
     this.state.connect(this.id());
   }
+
+  /** The transcript is ready with text: the side column exists, and the organize card lives at its top. */
+  protected readonly hasSideColumn = computed(() => {
+    const d = this.state.detail();
+    return d?.status === 'ready' && !!d.document && this.state.blocks().length > 0;
+  });
 
   protected readonly speakerOptions = computed<SpeakerOption[]>(() =>
     Object.entries(this.state.speakers()).map(([key, name]) => ({ key, name })),

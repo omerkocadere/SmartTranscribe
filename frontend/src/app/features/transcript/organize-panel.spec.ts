@@ -57,9 +57,16 @@ describe('OrganizePanel', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const note = () => el.querySelector<HTMLTextAreaElement>('textarea')!;
+    const addNote = () => [...el.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent!.trim() === '+ Not ekle');
+    /** An empty note is just the "+ Not ekle" button; this opens the field the way a user does. */
+    const openNote = () => {
+      addNote()!.click();
+      fixture.detectChanges();
+      return note();
+    };
     const status = () => el.querySelector('[aria-live="polite"]')!.textContent ?? '';
     const panel = () => fixture.debugElement.query(By.directive(OrganizePanel)).componentInstance as { createTag(name: string): Promise<void> };
-    return { fixture, el, draft, note, status, panel };
+    return { fixture, el, draft, note, addNote, openNote, status, panel };
   }
 
   /** Lets timers, microtasks and the overlay's animation frames run, then renders. */
@@ -74,12 +81,56 @@ describe('OrganizePanel', () => {
   }
 
   it('is usable on a transcript that is still being processed', async () => {
-    const { el, note } = await render(summary('transcribing'));
+    const { el, openNote } = await render(summary('transcribing'));
 
     expect(el.textContent).toContain('Renk');
     expect(el.textContent).toContain('Etiketler');
+    const note = openNote();
+    expect(note.getAttribute('aria-label')).toBe('Not');
+    expect(note.disabled).toBe(false);
+  });
+
+  it('is a small card headed "Düzenleme" with small controls', async () => {
+    const { el } = await render();
+
+    expect(el.querySelector('h2')!.textContent!.trim()).toBe('Düzenleme');
+    expect(el.querySelector('p-select')!.classList).toContain('p-select-sm');
+    expect(el.querySelector('p-multiselect')!.classList).toContain('p-multiselect-sm');
+  });
+
+  it('an empty note is only a "+ Not ekle" button; clicking it opens the field and focuses it', async () => {
+    const { el, fixture, note, addNote } = await render();
+
+    expect(note()).toBeNull();
+    expect(addNote()).toBeDefined();
+
+    addNote()!.click();
+    fixture.detectChanges();
+
     expect(note().getAttribute('aria-label')).toBe('Not');
-    expect(note().disabled).toBe(false);
+    expect(note().rows).toBe(2);
+    expect(document.activeElement).toBe(note());
+    expect(addNote()).toBeUndefined();
+    expect(el.textContent).not.toContain('+ Not ekle');
+  });
+
+  it('a recording that has a note shows the field straight away', async () => {
+    const { note, addNote } = await render(summary('ready', { note: 'Önceki not' }));
+
+    expect(note().value).toBe('Önceki not');
+    expect(addNote()).toBeUndefined();
+  });
+
+  it('keeps the save state visible while the note field is still closed', async () => {
+    const { el, fixture, draft } = await render();
+
+    draft.setColor('yapildi');
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(el.querySelector('textarea')).toBeNull();
+    expect(el.textContent).toContain('Kaydediliyor…');
+    http.expectOne(PUT).flush(null);
   });
 
   it('shows the chosen color by name and the tags as chips', async () => {
@@ -95,14 +146,14 @@ describe('OrganizePanel', () => {
   });
 
   it('the note holds at most 2000 characters', async () => {
-    const { note } = await render();
-    expect(note().maxLength).toBe(2000);
+    const { openNote } = await render();
+    expect(openNote().maxLength).toBe(2000);
   });
 
   it('typing the note saves it 800 ms later and says so', async () => {
-    const { note, fixture, status } = await render();
+    const { openNote, fixture, status } = await render();
 
-    type(note(), 'Toplantı notu');
+    type(openNote(), 'Toplantı notu');
     http.expectNone(PUT);
     await vi.advanceTimersByTimeAsync(800);
     const req = http.expectOne(PUT);
@@ -114,9 +165,9 @@ describe('OrganizePanel', () => {
   });
 
   it('says Kaydedildi once the save is through and Kaydedilemedi, tekrar denenecek when it fails', async () => {
-    const { note, fixture, status } = await render();
+    const { openNote, note, fixture, status } = await render();
 
-    type(note(), 'a');
+    type(openNote(), 'a');
     await vi.advanceTimersByTimeAsync(800);
     http.expectOne(PUT).flush(null);
     await vi.advanceTimersByTimeAsync(0);

@@ -15,11 +15,34 @@ describe('StatusPanel', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('diarizationFailed shows both retry buttons', async () => {
-    const el = await render(failed('diarizationFailed', 'Kişi ayrımı bu kayıtta başarısız oldu.'));
+  const CHUNKED = '30 dakikalık parçalarla tekrar dene';
+  const NO_DIARIZATION = 'Kişi ayrımı olmadan tekrar dene';
+  const CHUNKED_HELP = 'Kaydı 30 dakikalık parçalara bölüp kişi ayrımıyla yeniden döker. Uzun kayıtlarda kişi ayrımı başarısız olduğunda işe yarar.';
+  const NO_DIARIZATION_HELP = 'Kişileri ayırmadan yeniden döker; metin tek konuşmacı olarak gelir.';
+
+  const buttonLabels = (el: HTMLElement) => [...el.querySelectorAll('button')].map(b => b.textContent!.trim());
+
+  it('diarizationFailed on a recording longer than 30 minutes shows both retry buttons, each explained', async () => {
+    const el = await render({ ...failed('diarizationFailed', 'Kişi ayrımı bu kayıtta başarısız oldu.'), durationSeconds: 1801 });
     expect(el.textContent).toContain('Kişi ayrımı bu kayıtta başarısız oldu.');
-    expect(el.textContent).toContain('30 dakikalık parçalarla tekrar dene');
-    expect(el.textContent).toContain('Kişi ayrımı olmadan tekrar dene');
+    expect(buttonLabels(el)).toEqual([CHUNKED, NO_DIARIZATION]);
+    expect(el.textContent).toContain(CHUNKED_HELP);
+    expect(el.textContent).toContain(NO_DIARIZATION_HELP);
+  });
+
+  it('each retry button points at its explanation with aria-describedby', async () => {
+    const el = await render({ ...failed('diarizationFailed', 'x'), durationSeconds: 3600 });
+    const [chunked, plain] = [...el.querySelectorAll('button')];
+
+    expect(el.querySelector('#' + chunked.getAttribute('aria-describedby'))!.textContent!.trim()).toBe(CHUNKED_HELP);
+    expect(el.querySelector('#' + plain.getAttribute('aria-describedby'))!.textContent!.trim()).toBe(NO_DIARIZATION_HELP);
+  });
+
+  it.each([1800, 334.4, null])('the 30-minute option is left out for a recording of %s seconds', async (seconds) => {
+    const el = await render({ ...failed('diarizationFailed', 'x'), durationSeconds: seconds });
+    expect(buttonLabels(el)).toEqual([NO_DIARIZATION]);
+    expect(el.textContent).not.toContain('30 dakikalık');
+    expect(el.textContent).toContain(NO_DIARIZATION_HELP);
   });
 
   it('transient failure offers a plain retry', async () => {

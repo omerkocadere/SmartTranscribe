@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
@@ -21,18 +21,21 @@ interface ColorOption {
   hex: string | null;
 }
 
-/** Color, tags and note of the open recording; works in every job status, so it sits under the header. */
+/** A small card with the color, tags and note of the open recording; works in every job status. */
 @Component({
   selector: 'app-organize-panel',
   imports: [FormsModule, Select, MultiSelect, Textarea, Button, ManageDialog],
   host: { class: 'block' },
   template: `
-    <section aria-label="Düzenle" class="mb-6 rounded-2xl border border-surface-800 bg-surface-900/60 p-4">
-      <div class="grid gap-4 md:grid-cols-2">
-        <div class="flex min-w-0 flex-col gap-1.5">
+    <section aria-label="Düzenle" class="rounded-2xl border border-surface-800 bg-surface-900/60 p-4">
+      <h2 class="mb-3 font-display text-xl text-surface-0">Düzenleme</h2>
+
+      <div class="flex flex-col gap-3">
+        <div class="flex min-w-0 flex-col gap-1">
           <label for="org-color" class="text-xs text-surface-400">Renk</label>
           <p-select
             inputId="org-color"
+            size="small"
             [options]="colorOptions()"
             optionLabel="name"
             optionValue="id"
@@ -69,10 +72,11 @@ interface ColorOption {
           </p-select>
         </div>
 
-        <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-col gap-1">
           <label for="org-tags" class="text-xs text-surface-400">Etiketler</label>
           <p-multiselect
             inputId="org-tags"
+            size="small"
             [options]="catalog.catalog().tags"
             optionLabel="name"
             optionValue="id"
@@ -106,41 +110,47 @@ interface ColorOption {
             </ng-template>
           </p-multiselect>
         </div>
-      </div>
 
-      <p-button type="button" class="mt-2 block" label="Renkleri ve etiketleri yönet" severity="secondary" size="small" link (onClick)="managing.set(true)" />
-      <app-manage-dialog [(visible)]="managing" />
-
-      <div class="mt-4 flex flex-col gap-1.5">
-        <label for="org-note" class="text-xs text-surface-400">Not</label>
-        <textarea
-          pTextarea
-          id="org-note"
-          aria-label="Not"
-          class="w-full"
-          rows="2"
-          [autoResize]="true"
-          maxlength="2000"
-          [ngModel]="draft.value().note"
-          (ngModelChange)="draft.setNote($event)"
-          [attr.aria-describedby]="remaining() < counterFrom ? 'org-note-left' : null"
-        ></textarea>
-        <div class="flex items-center justify-between gap-4 text-xs">
-          <span id="org-note-left" class="text-surface-400">
-            @if (remaining() < counterFrom) {
-              {{ remaining() }} karakter kaldı
-            }
-          </span>
-          <span class="flex items-center gap-1.5" aria-live="polite" [class]="saveClass()">
-            @switch (draft.saveState()) {
-              @case ('pending') { <i class="pi pi-circle-fill text-[0.4rem]" aria-hidden="true"></i> Değişiklik var }
-              @case ('saving') { <i class="pi pi-spin pi-spinner text-xs" aria-hidden="true"></i> Kaydediliyor… }
-              @case ('saved') { <i class="pi pi-check text-xs" aria-hidden="true"></i> Kaydedildi }
-              @case ('error') { <i class="pi pi-exclamation-circle text-xs" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
-            }
-          </span>
+        <div class="flex flex-col items-start gap-1">
+          @if (showNote()) {
+            <label for="org-note" class="text-xs text-surface-400">Not</label>
+            <textarea
+              #noteField
+              pTextarea
+              pSize="small"
+              id="org-note"
+              aria-label="Not"
+              class="w-full"
+              rows="2"
+              [autoResize]="true"
+              maxlength="2000"
+              [ngModel]="draft.value().note"
+              (ngModelChange)="draft.setNote($event)"
+              [attr.aria-describedby]="remaining() < counterFrom ? 'org-note-left' : null"
+            ></textarea>
+            <span id="org-note-left" class="text-xs text-surface-400">
+              @if (remaining() < counterFrom) {
+                {{ remaining() }} karakter kaldı
+              }
+            </span>
+          } @else {
+            <p-button type="button" label="+ Not ekle" size="small" text (onClick)="openNote()" />
+          }
         </div>
       </div>
+
+      <div class="mt-2 flex flex-col items-start gap-1">
+        <span class="flex items-center gap-1.5 text-xs" aria-live="polite" [class]="saveClass()">
+          @switch (draft.saveState()) {
+            @case ('pending') { <i class="pi pi-circle-fill text-[0.4rem]" aria-hidden="true"></i> Değişiklik var }
+            @case ('saving') { <i class="pi pi-spin pi-spinner text-xs" aria-hidden="true"></i> Kaydediliyor… }
+            @case ('saved') { <i class="pi pi-check text-xs" aria-hidden="true"></i> Kaydedildi }
+            @case ('error') { <i class="pi pi-exclamation-circle text-xs" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
+          }
+        </span>
+        <p-button type="button" label="Renkleri ve etiketleri yönet" severity="secondary" size="small" link (onClick)="managing.set(true)" />
+      </div>
+      <app-manage-dialog [(visible)]="managing" />
     </section>
   `,
 })
@@ -156,6 +166,12 @@ export class OrganizePanel {
   protected readonly creatingTag = signal(false);
   /** The manage dialog is open. */
   protected readonly managing = signal(false);
+
+  private readonly injector = inject(Injector);
+  private readonly noteField = viewChild<ElementRef<HTMLTextAreaElement>>('noteField');
+  /** "+ Not ekle" was clicked; a recording that already has a note shows the field without it. */
+  private readonly noteOpened = signal(false);
+  protected readonly showNote = computed(() => this.noteOpened() || this.draft.value().note !== '');
 
   protected readonly colorOptions = computed<ColorOption[]>(() => [
     { id: null, name: 'Yok', hex: null },
@@ -179,6 +195,11 @@ export class OrganizePanel {
     this.catalog.load().catch(() =>
       this.messages.add({ severity: 'warn', summary: 'Renkler ve etiketler yüklenemedi', detail: 'Sayfayı yenileyince tekrar denenir.' }),
     );
+  }
+
+  protected openNote(): void {
+    this.noteOpened.set(true);
+    afterNextRender(() => this.noteField()?.nativeElement.focus(), { injector: this.injector });
   }
 
   /** The multiselect reports the whole list; the draft takes one tag at a time. */

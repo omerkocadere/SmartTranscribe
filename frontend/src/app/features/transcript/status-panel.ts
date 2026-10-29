@@ -1,13 +1,14 @@
 import { Component, computed, input, output } from '@angular/core';
 import { JobStatus, RetryMode, STATUS_LABELS, TranscriptDetail } from '@core/api/models';
 import { Button } from 'primeng/button';
+import { RetryOptions } from './retry-options';
 
 const STEPS: JobStatus[] = ['queued', 'converting', 'transcribing', 'ready'];
 
 /** Progress while a job runs, and the error with the matching retry buttons when it failed. */
 @Component({
   selector: 'app-status-panel',
-  imports: [Button],
+  imports: [Button, RetryOptions],
   host: { class: 'block' },
   template: `
     @let d = detail();
@@ -20,8 +21,7 @@ const STEPS: JobStatus[] = ['queued', 'converting', 'transcribing', 'ready'];
         <div class="mt-4 flex flex-wrap gap-2">
           @switch (d.failureKind) {
             @case ('diarizationFailed') {
-              <p-button label="30 dakikalık parçalarla tekrar dene" icon="pi pi-th-large" (onClick)="retry.emit('chunked')" />
-              <p-button label="Kişi ayrımı olmadan tekrar dene" severity="secondary" [outlined]="true" (onClick)="retry.emit('noDiarization')" />
+              <app-retry-options [durationSeconds]="d.durationSeconds" (retry)="retry.emit($event)" />
             }
             @case ('conversion') {
               <span class="text-sm text-red-200/80">Dosyayı yeniden yükleyin.</span>
