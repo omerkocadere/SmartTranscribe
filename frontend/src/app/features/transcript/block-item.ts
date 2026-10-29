@@ -1,7 +1,9 @@
 import { afterNextRender, Component, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
 import { TranscriptBlock } from '@core/api/models';
 import { formatClock } from '@core/format/time';
+import { FormsModule } from '@angular/forms';
 import { Button } from 'primeng/button';
+import { Select } from 'primeng/select';
 import { Textarea } from 'primeng/textarea';
 
 export interface SpeakerOption {
@@ -11,7 +13,7 @@ export interface SpeakerOption {
 
 @Component({
   selector: 'app-block-item',
-  imports: [Button, Textarea],
+  imports: [Button, Select, Textarea, FormsModule],
   host: {
     class: 'group block rounded-xl border-l-2 px-4 py-3 transition-colors',
     '[class.border-primary]': 'active()',
@@ -21,26 +23,29 @@ export interface SpeakerOption {
   },
   template: `
     <div class="grid grid-cols-[5.5rem_1fr] gap-x-4">
-      <button
-        type="button"
-        class="h-fit pt-0.5 text-left font-mono text-xs text-surface-500 hover:text-primary focus-visible:text-primary"
-        [attr.aria-label]="'Kayda ' + clock() + ' anından itibaren dinle'"
-        (click)="seek.emit(block().startMs)"
-      >
-        {{ clock() }}
-      </button>
+      <p-button
+        class="h-fit"
+        [label]="clock()"
+        [text]="true"
+        size="small"
+        severity="secondary"
+        [ariaLabel]="'Kayda ' + clock() + ' anından itibaren dinle'"
+        [pt]="{ root: { class: 'p-0 font-mono text-xs' } }"
+        (onClick)="seek.emit(block().startMs)"
+      />
       <div class="min-w-0">
         @if (editable()) {
-          <select
-            class="mb-0.5 -ml-1 cursor-pointer appearance-none rounded bg-transparent px-1 text-xs font-semibold tracking-wide uppercase hover:bg-surface-800 focus-visible:bg-surface-800"
-            [style.color]="color()"
-            [attr.aria-label]="clock() + ' bloğunun konuşmacısı'"
-            (change)="speakerChange.emit($any($event.target).value)"
-          >
-            @for (s of speakers(); track s.key) {
-              <option class="bg-surface-900 text-surface-100" [value]="s.key" [selected]="s.key === block().speakerKey">{{ s.name }}</option>
-            }
-          </select>
+          <p-select
+            class="mb-0.5 -ml-1 text-xs font-semibold tracking-wide uppercase"
+            size="small"
+            [style]="{ '--p-select-color': color(), '--p-select-border-color': 'transparent', '--p-select-background': 'transparent', '--p-select-shadow': 'none' }"
+            [options]="speakers()"
+            optionLabel="name"
+            optionValue="key"
+            [ngModel]="block().speakerKey"
+            [ariaLabel]="clock() + ' bloğunun konuşmacısı'"
+            (onChange)="speakerChange.emit($event.value)"
+          />
         } @else {
           <div class="mb-0.5 text-xs font-semibold tracking-wide uppercase" [style.color]="color()">{{ name() }}</div>
         }
@@ -70,6 +75,7 @@ export interface SpeakerOption {
             </div>
           </div>
         } @else {
+          <!-- Click-to-edit text: it has to stay a paragraph (the line breaks, the text selection), so it gets the button role by hand. -->
           <p
             #text
             class="m-0 rounded leading-relaxed whitespace-pre-wrap text-surface-100"

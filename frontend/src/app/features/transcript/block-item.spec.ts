@@ -1,14 +1,21 @@
 import { TestBed } from '@angular/core/testing';
 import { detail } from '../../testing/fixtures';
+import { supportOverlaysInJsdom } from '../../testing/jsdom-style';
 import { BlockItem } from './block-item';
 
 describe('BlockItem editing', () => {
+  supportOverlaysInJsdom();
+
   async function render() {
     const fixture = TestBed.createComponent(BlockItem);
     fixture.componentRef.setInput('block', detail().document!.blocks[0]);
     fixture.componentRef.setInput('name', 'Konuşmacı 1');
     fixture.componentRef.setInput('color', '#fb923c');
     fixture.componentRef.setInput('editable', true);
+    fixture.componentRef.setInput('speakers', [
+      { key: 'S1', name: 'Konuşmacı 1' },
+      { key: 'S2', name: 'Konuşmacı 2' },
+    ]);
     const changes: string[] = [];
     fixture.componentInstance.textChange.subscribe(text => changes.push(text));
     document.body.appendChild(fixture.nativeElement);
@@ -61,6 +68,14 @@ describe('BlockItem editing', () => {
     expect(changes).toEqual([]);
     expect(el.querySelector('textarea')).toBeNull();
     expect(el.querySelector('p')!.textContent).toContain('Merhaba Ünal Bey.');
+  });
+
+  it('grows with its text instead of scrolling (PrimeNG autoResize)', async () => {
+    const { startEdit } = await render();
+    const textarea = await startEdit('Uzun\nbir\nmetin');
+    expect(textarea.classList).toContain('p-textarea-resizable');
+    expect(textarea.style.overflow).toBe('hidden');
+    expect(textarea.style.height).not.toBe('');
   });
 
   it('puts the cursor in the textarea as soon as editing starts', async () => {
@@ -126,5 +141,32 @@ describe('BlockItem editing', () => {
     await fixture.whenStable();
 
     expect(document.activeElement).toBe(el.querySelector('p'));
+  });
+
+  describe('speaker', () => {
+    it('picks the speaker of the block from a PrimeNG select and reports the key', async () => {
+      const { fixture, el } = await render();
+      const speakers: string[] = [];
+      fixture.componentInstance.speakerChange.subscribe((key) => speakers.push(key));
+      const select = el.querySelector<HTMLElement>('p-select [role="combobox"]')!;
+      expect(select.getAttribute('aria-label')).toMatch(/bloğunun konuşmacısı$/);
+
+      select.click();
+      await fixture.whenStable();
+      Array.from(document.body.querySelectorAll<HTMLElement>('li[role="option"]')).find((o) => o.textContent!.trim() === 'Konuşmacı 2')!.click();
+      await fixture.whenStable();
+
+      expect(speakers).toEqual(['S2']);
+    });
+  });
+
+  describe('seek', () => {
+    it('asks to play from the time of the block', async () => {
+      const { fixture, el } = await render();
+      const seeks: number[] = [];
+      fixture.componentInstance.seek.subscribe((ms) => seeks.push(ms));
+      el.querySelector<HTMLButtonElement>('button[aria-label^="Kayda"]')!.click();
+      expect(seeks).toEqual([detail().document!.blocks[0].startMs]);
+    });
   });
 });
