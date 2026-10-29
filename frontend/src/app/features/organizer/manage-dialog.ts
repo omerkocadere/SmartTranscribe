@@ -110,6 +110,7 @@ function freeName(base: string, taken: string[]): string {
                     (onClick)="confirmDeleteColor(row.color)"
                   />
                 </div>
+                <span class="sr-only" [id]="'manage-tone-' + row.color.id">Ton: {{ row.color.name }}</span>
                 <p-selectbutton
                   class="mt-2 block"
                   [options]="row.tones"
@@ -117,6 +118,7 @@ function freeName(base: string, taken: string[]): string {
                   optionValue="value"
                   optionDisabled="disabled"
                   [allowEmpty]="false"
+                  [ariaLabelledBy]="'manage-tone-' + row.color.id"
                   size="small"
                   [ngModel]="row.tone"
                   (ngModelChange)="changeTone(row.color, $event)"
@@ -210,8 +212,12 @@ export class ManageDialog {
   private readonly pendingTones = signal<Record<string, ColorTone>>({});
   /** All recordings, fetched when the dialog opens, for the counts. Null while unknown. */
   private readonly usage = signal<TranscriptSummary[] | null>(null);
-  /** What is being saved right now: a second change to the same thing waits for the first (blur follows Enter). */
+  /** Structure changes (create, delete, reorder) being saved right now: a second click meanwhile does nothing. */
   private readonly busy = new Set<string>();
+  /** The changes to one row (name, tone) run one after the other, so none is lost and each sees what the one before saved. */
+  private readonly chains = new Map<string, Promise<unknown>>();
+  /** The name of the last rename waiting or running, by row: a repeat of it (blur right after Enter) is not sent again. */
+  private readonly queuedNames = new Map<string, string>();
 
   protected readonly colorRows = computed<ColorRow[]>(() => {
     const colors = this.catalog.catalog().colors;
@@ -262,38 +268,69 @@ export class ManageDialog {
   }
 
   protected renameColor(color: OrganizerColor, field: HTMLInputElement): Promise<void> {
-    return this.rename(`c:${color.id}`, color.name, field, (name) => this.catalog.updateColor(color.id, name, color.tone));
+    const { id } = color;
+    return this.rename(
+      `c:${id}`,
+      color.name,
+      field,
+      () => this.catalog.colorById(id)?.name,
+      // The tone may have been changed while this waited.
+      (name) => this.catalog.updateColor(id, name, this.catalog.colorById(id)?.tone ?? color.tone),
+    );
   }
 
   protected renameTag(tag: OrganizerTag, field: HTMLInputElement): Promise<void> {
-    return this.rename(`t:${tag.id}`, tag.name, field, (name) => this.catalog.renameTag(tag.id, name));
+    const { id } = tag;
+    return this.rename(`t:${id}`, tag.name, field, () => this.catalog.tagById(id)?.name, (name) => this.catalog.renameTag(id, name));
   }
 
-  private async rename(key: string, current: string, field: HTMLInputElement, save: (name: string) => Promise<unknown>): Promise<void> {
-    if (this.busy.has(key)) return;
+  /** `saved` is the name the catalog has now (undefined once the row is gone). */
+  private async rename(
+    key: string,
+    shown: string,
+    field: HTMLInputElement,
+    saved: () => string | undefined,
+    save: (name: string) => Promise<unknown>,
+  ): Promise<void> {
     const name = field.value.trim();
-    if (name === current) {
-      field.value = current;
+    const queued = this.queuedNames.get(key);
+    if (name === (queued ?? shown)) {
+      if (queued === undefined) field.value = shown;
       return;
     }
     if (!name) {
-      field.value = current;
+      field.value = queued ?? shown;
       this.setError(key, EMPTY_NAME);
       return;
     }
-    await this.run(key, key, () => save(name), () => (field.value = current));
+    this.queuedNames.set(key, name);
+    await this.enqueue(key, async () => {
+      // Deleted while it waited: nothing to rename.
+      if (saved() !== undefined) {
+        // A refusal puts the saved name back, unless the person has typed another one since.
+        await this.attempt(key, () => save(name), () => {
+          if (this.queuedNames.get(key) === name) field.value = saved() ?? name;
+        });
+      }
+      if (this.queuedNames.get(key) === name) this.queuedNames.delete(key);
+    });
   }
 
   protected async changeTone(color: OrganizerColor, tone: ColorTone | null): Promise<void> {
-    const key = `c:${color.id}`;
-    if (!tone || tone === color.tone || this.busy.has(key)) return;
-    this.pendingTones.update((p) => ({ ...p, [color.id]: tone }));
-    try {
-      await this.run(key, key, () => this.catalog.updateColor(color.id, color.name, tone));
-    } finally {
-      // Back to what the catalog says: the new tone after a success, the old one after a refusal.
-      this.pendingTones.update(({ [color.id]: _, ...rest }) => rest);
-    }
+    const { id } = color;
+    if (!tone || tone === (this.pendingTones()[id] ?? color.tone)) return;
+    // The palette shows the pick at once and keeps showing it while the request, and any change before it, is on its way.
+    this.pendingTones.update((p) => ({ ...p, [id]: tone }));
+    await this.enqueue(`c:${id}`, async () => {
+      try {
+        // The name may have been changed while this waited.
+        const latest = this.catalog.colorById(id);
+        if (latest) await this.attempt(`c:${id}`, () => this.catalog.updateColor(id, latest.name, tone));
+      } finally {
+        // Back to what the catalog says (the new tone after a success, the old one after a refusal), unless another pick came after.
+        this.pendingTones.update((p) => (p[id] === tone ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)) : p));
+      }
+    });
   }
 
   protected async move(color: OrganizerColor, by: -1 | 1): Promise<void> {
@@ -352,14 +389,35 @@ export class ManageDialog {
     });
   }
 
-  /**
-   * Runs one change. `busyKey` keeps the same thing from being saved twice at once; a refusal puts its message under `errorKey`
-   * (and calls `onRefused`), and a change that went through but could not be reloaded says so instead.
-   * Resolves with the result, or null when nothing was done.
-   */
-  private async run<T>(busyKey: string, errorKey: string, action: () => Promise<T>, onRefused?: () => void): Promise<T | null> {
+  /** Runs `task` after the changes already waiting on this row, so two edits to one row never overlap or get dropped. */
+  private enqueue(key: string, task: () => Promise<unknown>): Promise<unknown> {
+    const waiting = this.chains.get(key);
+    // With nothing ahead it starts at once.
+    const next = waiting ? waiting.then(task) : task();
+    const tail = next.catch(() => undefined);
+    this.chains.set(key, tail);
+    void tail.then(() => {
+      if (this.chains.get(key) === tail) this.chains.delete(key);
+    });
+    return next;
+  }
+
+  /** Runs a structure change; while it is on its way, the same `busyKey` is ignored. */
+  private async run<T>(busyKey: string, errorKey: string, action: () => Promise<T>): Promise<T | null> {
     if (this.busy.has(busyKey)) return null;
     this.busy.add(busyKey);
+    try {
+      return await this.attempt(errorKey, action);
+    } finally {
+      this.busy.delete(busyKey);
+    }
+  }
+
+  /**
+   * Runs one change. A refusal puts its message under `errorKey` (and calls `onRefused`), and a change that went through
+   * but could not be reloaded says so instead. Resolves with the result, or null when it did not go through.
+   */
+  private async attempt<T>(errorKey: string, action: () => Promise<T>, onRefused?: () => void): Promise<T | null> {
     this.setError(errorKey, null);
     try {
       return await action();
@@ -372,8 +430,6 @@ export class ManageDialog {
         this.setError(errorKey, NOT_REFRESHED);
       }
       return null;
-    } finally {
-      this.busy.delete(busyKey);
     }
   }
 

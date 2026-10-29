@@ -157,6 +157,101 @@ describe('ManageDialog', () => {
     });
   });
 
+  describe('a name and a tone changed in a row, one right after the other', () => {
+    const ACIL = { ...CATALOG, colors: [{ id: 'onemli', name: 'Acil', tone: 'red' as const }, ...CATALOG.colors.slice(1)] };
+    const ORANGE = { ...CATALOG, colors: [{ id: 'onemli', name: 'Önemli', tone: 'orange' as const }, ...CATALOG.colors.slice(1)] };
+    const BOTH = { ...CATALOG, colors: [{ id: 'onemli', name: 'Acil', tone: 'orange' as const }, ...CATALOG.colors.slice(1)] };
+
+    it('a tone picked while the name is being saved waits for it, then goes out with the saved name', async () => {
+      const { fixture, row, byLabel, nameField } = await open();
+      const field = nameField('Önemli');
+      const orange = byLabel(row('Önemli'), TONES.orange.label);
+
+      // Clicking a swatch takes focus out of the field first, which saves the name.
+      field.value = 'Acil';
+      field.dispatchEvent(new Event('blur'));
+      orange.click();
+      fixture.detectChanges();
+
+      const name = http.expectOne('/api/organizer/colors/onemli');
+      expect(name.request.body).toEqual({ name: 'Acil', tone: 'red' });
+      // Not lost, and not sent yet; the palette already shows the pick.
+      http.expectNone('/api/organizer/colors/onemli');
+      expect(orange.getAttribute('aria-pressed')).toBe('true');
+      name.flush({ id: 'onemli', name: 'Acil', tone: 'red' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(ACIL);
+      await settle(fixture);
+
+      const tone = http.expectOne('/api/organizer/colors/onemli');
+      expect(tone.request.body).toEqual({ name: 'Acil', tone: 'orange' });
+      tone.flush({ id: 'onemli', name: 'Acil', tone: 'orange' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(BOTH);
+      await settle(fixture);
+
+      expect(byLabel(row('Acil'), TONES.orange.label).getAttribute('aria-pressed')).toBe('true');
+      expect(nameField('Acil').value).toBe('Acil');
+    });
+
+    it('a name saved while the tone is being saved waits for it, then goes out with the saved tone', async () => {
+      const { fixture, row, byLabel, nameField } = await open();
+      const field = nameField('Önemli');
+
+      byLabel(row('Önemli'), TONES.orange.label).click();
+      fixture.detectChanges();
+      const tone = http.expectOne('/api/organizer/colors/onemli');
+      expect(tone.request.body).toEqual({ name: 'Önemli', tone: 'orange' });
+
+      rename(field, 'Acil');
+      http.expectNone('/api/organizer/colors/onemli');
+      tone.flush({ id: 'onemli', name: 'Önemli', tone: 'orange' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(ORANGE);
+      await settle(fixture);
+
+      const name = http.expectOne('/api/organizer/colors/onemli');
+      expect(name.request.body).toEqual({ name: 'Acil', tone: 'orange' });
+      name.flush({ id: 'onemli', name: 'Acil', tone: 'orange' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(BOTH);
+      await settle(fixture);
+
+      expect(field.value).toBe('Acil');
+      expect(byLabel(row('Acil'), TONES.orange.label).getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('when the first change is refused the second still goes out, and the palette shows what is saved', async () => {
+      const { fixture, row, byLabel, nameField } = await open();
+      const field = nameField('Önemli');
+
+      field.value = 'Yapılacak';
+      field.dispatchEvent(new Event('blur'));
+      byLabel(row('Önemli'), TONES.orange.label).click();
+      fixture.detectChanges();
+      http.expectOne('/api/organizer/colors/onemli').flush({ detail: 'Bu adda bir renk zaten var.' }, { status: 400, statusText: 'Bad Request' });
+      await settle(fixture);
+
+      expect(field.value).toBe('Önemli');
+      const tone = http.expectOne('/api/organizer/colors/onemli');
+      expect(tone.request.body).toEqual({ name: 'Önemli', tone: 'orange' });
+      tone.flush({ id: 'onemli', name: 'Önemli', tone: 'orange' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(ORANGE);
+      await settle(fixture);
+
+      expect(byLabel(row('Önemli'), TONES.orange.label).getAttribute('aria-pressed')).toBe('true');
+    });
+  });
+
+  it('names the palette of each color for screen readers', async () => {
+    const { row } = await open();
+
+    const group = row('Yapılacak').querySelector('p-selectbutton')!;
+    const label = document.getElementById(group.getAttribute('aria-labelledby')!)!;
+    expect(label.textContent).toBe('Ton: Yapılacak');
+  });
+
   describe('renaming', () => {
     it('saves a new name on Enter', async () => {
       const { fixture, nameField } = await open();
@@ -188,12 +283,42 @@ describe('ManageDialog', () => {
       await settle(fixture);
     });
 
+    it('saves when the field loses focus, without Enter', async () => {
+      const { fixture, nameField } = await open();
+      const field = nameField('Ali');
+
+      field.value = 'Ali Bey';
+      field.dispatchEvent(new Event('blur'));
+
+      const req = http.expectOne('/api/organizer/tags/ali');
+      expect(req.request.body).toEqual({ name: 'Ali Bey' });
+      req.flush({ id: 'ali', name: 'Ali Bey' });
+      await settle(fixture);
+      http.expectOne('/api/organizer').flush(CATALOG);
+      await settle(fixture);
+    });
+
     it('does not call the server when the name did not change', async () => {
       const { nameField } = await open();
       const field = nameField('Önemli');
 
       field.dispatchEvent(new Event('blur'));
       rename(field, 'Önemli');
+
+      http.expectNone((r) => r.method !== 'GET');
+    });
+
+    it('sends nothing for an edit given up with Escape, even though leaving the field blurs it', async () => {
+      const { fixture, nameField } = await open();
+      const field = nameField('Önemli');
+      field.value = 'Başka';
+
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      field.dispatchEvent(new Event('blur'));
+      await settle(fixture);
+
+      expect(field.value).toBe('Önemli');
+      http.expectNone((r) => r.method !== 'GET');
     });
 
     it('puts the old name back and says why when the server refuses', async () => {

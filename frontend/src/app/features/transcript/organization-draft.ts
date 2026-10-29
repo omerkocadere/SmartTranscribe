@@ -1,6 +1,8 @@
-import { DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { OrganizationUpdate, TranscriptSummary } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
+import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { lastValueFrom } from 'rxjs';
 
 const NOTE_DEBOUNCE_MS = 800;
@@ -15,6 +17,7 @@ export type OrganizationSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'e
 @Injectable()
 export class OrganizationDraft {
   private readonly api = inject(TranscriptsApi);
+  private readonly catalog = inject(OrganizerCatalogStore);
 
   private id = '';
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -27,6 +30,11 @@ export class OrganizationDraft {
   readonly saveState = signal<OrganizationSaveState>('idle');
 
   constructor() {
+    // A color or tag deleted in the manage dialog must not stay in the draft: the server refuses unknown ones.
+    effect(() => {
+      this.catalog.catalog();
+      untracked(() => this.dropUnknown());
+    });
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       // Leaving the page must not drop a note still waiting for the debounce; the request outlives the page.
@@ -108,18 +116,36 @@ export class OrganizationDraft {
     return (this.inflight = this.send());
   }
 
+  /**
+   * Takes the color and tags the catalog no longer has out of the value. Only once the catalog has been loaded:
+   * before that it is empty and says nothing. The server forgets them lazily, so this does not make the draft dirty.
+   */
+  private dropUnknown(): void {
+    if (!this.catalog.loaded()) return;
+    const { colors, tags } = this.catalog.catalog();
+    const { colorId, tagIds } = this.value();
+    const colorKnown = colorId === null || colors.some(c => c.id === colorId);
+    const known = tagIds.filter(t => tags.some(x => x.id === t));
+    if (colorKnown && known.length === tagIds.length) return;
+    this.value.update(v => ({ ...v, colorId: colorKnown ? colorId : null, tagIds: known }));
+  }
+
   private async send(): Promise<void> {
     // Taken now: the user may open another recording while this request is in flight.
     const id = this.id;
+    this.dropUnknown();
     const body = this.value();
     this.dirty = false;
     this.saving = true;
     this.saveState.set('saving');
     let ok = true;
+    let refused = false;
     try {
       await lastValueFrom(this.api.updateOrganization(id, body), { defaultValue: undefined });
-    } catch {
+    } catch (error) {
       ok = false;
+      // The server refused this very body (e.g. an unknown color); sending it again cannot work. Another change sends a new one.
+      refused = error instanceof HttpErrorResponse && error.status === 400;
     } finally {
       this.saving = false;
     }
@@ -133,7 +159,7 @@ export class OrganizationDraft {
     if (!ok) {
       this.dirty = true;
       this.saveState.set('error');
-      this.startTimer(SAVE_RETRY_MS);
+      if (!refused) this.startTimer(SAVE_RETRY_MS);
     } else if (!this.dirty) this.saveState.set('saved');
     else if (this.timer) this.saveState.set('pending'); // the note's debounce is still running
     else await this.flush(); // something was picked during the save

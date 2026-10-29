@@ -20,10 +20,13 @@ function errorMessage(error: unknown): string {
 export class OrganizerCatalogStore {
   private readonly api = inject(OrganizerApi);
   private readonly state = signal<OrganizerCatalog>({ colors: [], tags: [] });
+  private readonly isLoaded = signal(false);
   private loading: Promise<void> | null = null;
 
   /** Empty until the first load finishes. */
   readonly catalog = this.state.asReadonly();
+  /** True once the catalog came from the server, so an empty one means "no colors" and not "not here yet". */
+  readonly loaded = this.isLoaded.asReadonly();
 
   colorById(id: string): OrganizerColor | undefined {
     return this.state().colors.find((c) => c.id === id);
@@ -44,6 +47,7 @@ export class OrganizerCatalogStore {
 
   async reload(): Promise<void> {
     this.state.set(await lastValueFrom(this.api.catalog()));
+    this.isLoaded.set(true);
   }
 
   createColor(name: string, tone: ColorTone): Promise<OrganizerColor> {

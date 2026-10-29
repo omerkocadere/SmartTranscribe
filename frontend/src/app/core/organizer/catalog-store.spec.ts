@@ -28,6 +28,16 @@ describe('OrganizerCatalogStore', () => {
     expect(store.catalog()).toEqual({ colors: [], tags: [] });
   });
 
+  it('knows whether the catalog has come from the server, even when it is empty', async () => {
+    expect(store.loaded()).toBe(false);
+
+    const load = store.load();
+    http.expectOne('/api/organizer').flush({ colors: [], tags: [] });
+    await load;
+
+    expect(store.loaded()).toBe(true);
+  });
+
   it('loads once however often load() is called', async () => {
     const first = store.load();
     const second = store.load();

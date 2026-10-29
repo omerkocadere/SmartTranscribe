@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { summary } from '../../testing/fixtures';
 import { OrganizationDraft } from './organization-draft';
 
@@ -122,6 +123,74 @@ describe('OrganizationDraft', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(draft.saveState()).toBe('saved');
     expect(draft.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('a refused body (400) is not retried: the error stays until the next change sends a new one', async () => {
+    draft.setNote('x');
+    vi.advanceTimersByTime(800);
+    http.expectOne(URL).flush({ detail: 'Bilinmeyen renk.' }, { status: 400, statusText: 'Bad Request' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.saveState()).toBe('error');
+
+    vi.advanceTimersByTime(20000);
+    http.expectNone(URL);
+    expect(draft.hasUnsavedChanges()).toBe(true);
+
+    draft.setColor(null);
+    expect(http.expectOne(URL).request.body.colorId).toBeNull();
+  });
+
+  describe('against the catalog', () => {
+    const ONEMLI = { id: 'onemli', name: 'Önemli', tone: 'red' as const };
+    const UNAL = { id: 'unal', name: 'Ünal Bey' };
+    const IS = { id: 'is', name: 'İş' };
+
+    /** Makes the store hold this catalog, the way a load or a change in the manage dialog does. */
+    async function giveCatalog(colors: (typeof ONEMLI)[], tags: (typeof UNAL)[]) {
+      const reload = TestBed.inject(OrganizerCatalogStore).reload();
+      http.expectOne('/api/organizer').flush({ colors, tags });
+      await reload;
+      TestBed.tick();
+    }
+
+    it('drops a color that was deleted, so the next save sends no color', async () => {
+      await giveCatalog([ONEMLI], [UNAL]);
+      expect(draft.value().colorId).toBe('onemli');
+
+      await giveCatalog([], [UNAL]);
+
+      expect(draft.value().colorId).toBeNull();
+      draft.setNote('x');
+      vi.advanceTimersByTime(800);
+      expect(http.expectOne(URL).request.body).toEqual({ colorId: null, tagIds: ['unal'], note: 'x' });
+    });
+
+    it('drops a tag that was deleted, and keeps the others', async () => {
+      draft.addTag('is');
+      http.expectOne(URL).flush(null);
+      await vi.advanceTimersByTimeAsync(0);
+      await giveCatalog([ONEMLI], [UNAL, IS]);
+
+      await giveCatalog([ONEMLI], [IS]);
+
+      expect(draft.value().tagIds).toEqual(['is']);
+    });
+
+    it('does not touch the value before the catalog is loaded (it is empty until then)', () => {
+      TestBed.tick();
+
+      expect(draft.value()).toEqual({ colorId: 'onemli', tagIds: ['unal'], note: 'ilk' });
+    });
+
+    it('never sends an unknown color or tag, even when the change of the catalog was not seen', async () => {
+      await giveCatalog([], []);
+      draft.value.set({ colorId: 'onemli', tagIds: ['unal'], note: 'ilk' });
+
+      draft.setNote('y');
+      vi.advanceTimersByTime(800);
+
+      expect(http.expectOne(URL).request.body).toEqual({ colorId: null, tagIds: [], note: 'y' });
+    });
   });
 
   it('flushNow sends a pending note immediately', async () => {
