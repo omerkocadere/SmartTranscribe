@@ -29,6 +29,54 @@ export interface TranscriptSummary {
   partsTotal: number;
   partsDone: number;
   settings: TranscriptionSettings;
+  colorId: string | null;
+  tagIds: string[];
+  note: string;
+}
+
+export type ColorTone = 'red' | 'orange' | 'yellow' | 'lime' | 'green' | 'cyan' | 'blue' | 'violet' | 'pink' | 'gray';
+
+export interface OrganizerColor {
+  id: string;
+  name: string;
+  tone: ColorTone;
+}
+
+export interface OrganizerTag {
+  id: string;
+  name: string;
+}
+
+export interface OrganizerCatalog {
+  colors: OrganizerColor[];
+  tags: OrganizerTag[];
+}
+
+export interface OrganizationUpdate {
+  colorId: string | null;
+  tagIds: string[];
+  note: string;
+}
+
+export interface BulkOrganizeRequest {
+  ids: string[];
+  setColor: boolean;
+  colorId: string | null;
+  addTagIds: string[];
+  removeTagIds: string[];
+}
+
+export interface BulkOrganizeResult {
+  updated: string[];
+  notFound: string[];
+  failed: string[];
+}
+
+export interface BulkDeleteResult {
+  deleted: string[];
+  skipped: string[];
+  notFound: string[];
+  failed: string[];
 }
 
 export interface TranscriptBlock {

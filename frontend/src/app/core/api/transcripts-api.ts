@@ -2,9 +2,13 @@ import { HttpClient, HttpEvent } from '@angular/common/http';
 import { inject, Service } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
+  BulkDeleteResult,
+  BulkOrganizeRequest,
+  BulkOrganizeResult,
   DocumentUpdate,
   ExportFormat,
   Health,
+  OrganizationUpdate,
   RetryMode,
   TranscriptDetail,
   TranscriptSummary,
@@ -48,6 +52,18 @@ export class TranscriptsApi {
 
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${BASE}/${id}`);
+  }
+
+  updateOrganization(id: string, body: OrganizationUpdate): Observable<void> {
+    return this.http.put<void>(`${BASE}/${id}/organization`, body);
+  }
+
+  bulkOrganize(body: BulkOrganizeRequest): Observable<BulkOrganizeResult> {
+    return this.http.post<BulkOrganizeResult>(`${BASE}/organization/bulk`, body);
+  }
+
+  bulkDelete(ids: string[]): Observable<BulkDeleteResult> {
+    return this.http.post<BulkDeleteResult>(`${BASE}/bulk-delete`, { ids });
   }
 
   audioUrl(id: string): string {

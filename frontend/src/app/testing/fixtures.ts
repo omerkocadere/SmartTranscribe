@@ -13,6 +13,9 @@ export function summary(status: JobStatus, overrides: Partial<TranscriptSummary>
     partsTotal: 1,
     partsDone: status === 'ready' ? 1 : 0,
     settings: { diarization: true, style: 'clean', phrases: [], chunkMinutes: null },
+    colorId: null,
+    tagIds: [],
+    note: '',
     ...overrides,
   };
 }

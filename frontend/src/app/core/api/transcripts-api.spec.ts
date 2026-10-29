@@ -33,6 +33,34 @@ describe('TranscriptsApi', () => {
     expect(req.request.body).toEqual({ mode: 'noDiarization' });
   });
 
+  it('puts the organization of one recording', () => {
+    api.updateOrganization('abc', { colorId: 'c1', tagIds: ['t1'], note: 'Teklifi gönder' }).subscribe();
+    const req = http.expectOne('/api/transcripts/abc/organization');
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ colorId: 'c1', tagIds: ['t1'], note: 'Teklifi gönder' });
+  });
+
+  it('posts a bulk organize request and returns the result', () => {
+    const body = { ids: ['a', 'b'], setColor: true, colorId: null, addTagIds: ['t1'], removeTagIds: [] };
+    let result: unknown;
+    api.bulkOrganize(body).subscribe((r) => (result = r));
+    const req = http.expectOne('/api/transcripts/organization/bulk');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(body);
+    req.flush({ updated: ['a'], notFound: ['b'], failed: [] });
+    expect(result).toEqual({ updated: ['a'], notFound: ['b'], failed: [] });
+  });
+
+  it('posts a bulk delete request and returns the result', () => {
+    let result: unknown;
+    api.bulkDelete(['a', 'b']).subscribe((r) => (result = r));
+    const req = http.expectOne('/api/transcripts/bulk-delete');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ ids: ['a', 'b'] });
+    req.flush({ deleted: ['a'], skipped: ['b'], notFound: [], failed: [] });
+    expect(result).toEqual({ deleted: ['a'], skipped: ['b'], notFound: [], failed: [] });
+  });
+
   it('builds audio and export urls', () => {
     expect(api.audioUrl('abc')).toBe('/api/transcripts/abc/audio');
     expect(api.exportUrl('abc', 'docx')).toBe('/api/transcripts/abc/export?format=docx');
