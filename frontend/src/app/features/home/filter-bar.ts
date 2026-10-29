@@ -1,9 +1,9 @@
-import { Component, computed, DestroyRef, inject, input, linkedSignal, model, output } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, model, output, signal, untracked } from '@angular/core';
 import { TranscriptSummary } from '@core/api/models';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
 import { InputText } from 'primeng/inputtext';
-import { ListQuery, SortKey } from './list-query';
+import { ListQuery, SortKey, toQueryParams } from './list-query';
 
 const SORT_OPTIONS: readonly { value: SortKey; label: string }[] = [
   { value: 'yeni', label: 'Yeniden eskiye' },
@@ -19,6 +19,9 @@ const CHIP_PRESSED = 'border-primary bg-primary/15 text-surface-0';
 const CHIP_IDLE = 'border-surface-700 bg-surface-900 text-surface-200 hover:border-surface-500';
 // "Soluk" without dropping below AA: a quieter text color rather than opacity.
 const CHIP_EMPTY = 'border-surface-800 bg-surface-900 text-surface-400 hover:border-surface-600';
+
+/** Two queries with the same key produce the same URL. */
+const queryKey = (q: ListQuery): string => JSON.stringify(toQueryParams(q));
 
 const toggled = (ids: string[], id: string): string[] => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
@@ -100,8 +103,13 @@ export class FilterBar {
   readonly manage = output<void>();
 
   protected readonly sortOptions = SORT_OPTIONS;
-  /** What the search box shows. It runs ahead of `query().q` while typing and follows it when the query changes elsewhere. */
-  protected readonly search = linkedSignal(() => this.query().q);
+  /** What the search box shows. It runs ahead of `query().q` while typing, so the URL catching up never rewrites it. */
+  protected readonly search = signal('');
+  /**
+   * Every query this bar wrote since the last outside change, as URL text. The list sends each one back once the URL commits;
+   * those echoes (which may lag behind newer typing, or drop blank search text) are ours. Anything else came from outside.
+   */
+  private readonly written = new Set<string>();
 
   /** Ids that left the catalog count as absent: a recording pointing at one has no color / no tag. */
   private readonly counts = computed(() => {
@@ -145,7 +153,7 @@ export class FilterBar {
         label: 'Renk',
         chips: [
           ...colors.map((c) => chip(c.id, c.name, counts.byColor.get(c.id) ?? 0, q.colors.includes(c.id), () => this.toggleColor(c.id), TONES[c.tone].hex)),
-          chip('no-color', 'Renksiz', counts.noColor, q.noColor, () => this.query.update((x) => ({ ...x, noColor: !x.noColor }))),
+          chip('no-color', 'Renksiz', counts.noColor, q.noColor, () => this.write((x) => ({ ...x, noColor: !x.noColor }))),
         ],
       },
       {
@@ -163,32 +171,49 @@ export class FilterBar {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
+
+    effect(() => {
+      const query = this.query();
+      untracked(() => {
+        if (this.written.has(queryKey(query))) return;
+        // Replaced from outside ("Filtreleri temizle", back button): what is typed or pending is obsolete.
+        this.written.clear();
+        clearTimeout(this.searchTimer);
+        this.search.set(query.q);
+      });
+    });
+  }
+
+  private write(change: (q: ListQuery) => ListQuery): void {
+    const next = change(this.query());
+    this.written.add(queryKey(next));
+    this.query.set(next);
   }
 
   private toggleColor(id: string): void {
-    this.query.update((q) => ({ ...q, colors: toggled(q.colors, id) }));
+    this.write((q) => ({ ...q, colors: toggled(q.colors, id) }));
   }
 
   /** Tags narrow ("and"); "Etiketsiz" is the opposite, so picking a tag turns it off. */
   private toggleTag(id: string): void {
-    this.query.update((q) => ({ ...q, untagged: false, tags: toggled(q.tags, id) }));
+    this.write((q) => ({ ...q, untagged: false, tags: toggled(q.tags, id) }));
   }
 
   /** Switching it on drops the tag selection; clicking it again just turns it off. */
   private toggleUntagged(): void {
-    this.query.update((q) => ({ ...q, untagged: !q.untagged, tags: [] }));
+    this.write((q) => ({ ...q, untagged: !q.untagged, tags: [] }));
   }
 
   protected onSearch(event: Event): void {
     const text = (event.target as HTMLInputElement).value;
     this.search.set(text);
     clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.query.update((q) => ({ ...q, q: text })), SEARCH_DELAY_MS);
+    this.searchTimer = setTimeout(() => this.write((q) => ({ ...q, q: text })), SEARCH_DELAY_MS);
   }
 
   protected onSort(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
     const sort = SORT_OPTIONS.find((o) => o.value === value)?.value;
-    if (sort) this.query.update((q) => ({ ...q, sort }));
+    if (sort) this.write((q) => ({ ...q, sort }));
   }
 }

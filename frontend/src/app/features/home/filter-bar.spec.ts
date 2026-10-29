@@ -238,6 +238,74 @@ describe('FilterBar', () => {
       expect(emitted).toEqual([]);
     });
 
+    describe('while the URL catches up with what was typed', () => {
+      /** What the list sends back once the navigation commits: the same query, parsed from the URL (blank search text is dropped). */
+      const echo = (fixture: ComponentFixture<FilterBar>, q: string) => {
+        fixture.componentRef.setInput('query', { ...EMPTY_QUERY, q });
+        TestBed.tick();
+      };
+
+      it('keeps what was typed after the query was sent when the URL commits a shorter text', async () => {
+        const fixture = await render();
+        vi.useFakeTimers();
+
+        type(searchBox(fixture), ' ');
+        await vi.advanceTimersByTimeAsync(250);
+        type(searchBox(fixture), ' a');
+        echo(fixture, ''); // a blank search is not written to the URL
+
+        expect(searchBox(fixture).value).toBe(' a');
+        await vi.advanceTimersByTimeAsync(250);
+        expect(fixture.componentInstance.query().q).toBe(' a');
+      });
+
+      it('ignores a late echo of an earlier search while a newer one is being typed', async () => {
+        const fixture = await render();
+        vi.useFakeTimers();
+
+        type(searchBox(fixture), 'ab');
+        await vi.advanceTimersByTimeAsync(250);
+        type(searchBox(fixture), 'abc');
+        await vi.advanceTimersByTimeAsync(250);
+        type(searchBox(fixture), 'abcd');
+        echo(fixture, 'ab');
+
+        expect(searchBox(fixture).value).toBe('abcd');
+        await vi.advanceTimersByTimeAsync(250);
+        expect(fixture.componentInstance.query().q).toBe('abcd');
+      });
+    });
+
+    describe('when the query is replaced from outside while a search is pending', () => {
+      it('drops the pending text and does not apply it later', async () => {
+        const fixture = await render({ ...EMPTY_QUERY, q: 'x' });
+        vi.useFakeTimers();
+
+        type(searchBox(fixture), 'xyz');
+        fixture.componentRef.setInput('query', EMPTY_QUERY); // "Filtreleri temizle"
+        TestBed.tick();
+        expect(searchBox(fixture).value).toBe('');
+
+        await vi.advanceTimersByTimeAsync(500);
+        expect(fixture.componentInstance.query().q).toBe('');
+        expect(searchBox(fixture).value).toBe('');
+      });
+
+      it('does so even when the search text of the query did not change', async () => {
+        const fixture = await render({ ...EMPTY_QUERY, colors: ['onemli'] });
+        vi.useFakeTimers();
+
+        type(searchBox(fixture), 'ab');
+        fixture.detectChanges(); // the input event triggers a render in the app
+        fixture.componentRef.setInput('query', EMPTY_QUERY);
+        TestBed.tick();
+        await vi.advanceTimersByTimeAsync(500);
+
+        expect(fixture.componentInstance.query().q).toBe('');
+        expect(searchBox(fixture).value).toBe('');
+      });
+    });
+
     it('shows the new text when the query changes from outside, e.g. "Filtreleri temizle"', async () => {
       const fixture = await render({ ...EMPTY_QUERY, q: 'ünal' });
       fixture.componentRef.setInput('query', EMPTY_QUERY);
