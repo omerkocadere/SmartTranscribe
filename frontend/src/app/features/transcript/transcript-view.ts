@@ -12,6 +12,7 @@ import { RetryOptions } from './retry-options';
 import { SpeakerPanel } from './speaker-panel';
 import { speakerColor } from './speaker-colors';
 import { StatusPanel } from './status-panel';
+import { TranscriptSkeleton } from './transcript-skeleton';
 import { TranscriptState } from './transcript-state';
 
 const MANUAL_SCROLL_GRACE_MS = 3000;
@@ -35,10 +36,11 @@ const NO_MOTION = 'animate-none!';
  */
 @Component({
   selector: 'app-transcript-view',
-  imports: [DatePipe, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel, OrganizePanel, RetryOptions],
+  imports: [DatePipe, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel, OrganizePanel, RetryOptions, TranscriptSkeleton],
   providers: [TranscriptState, OrganizationDraft],
   host: {
     class: 'block',
+    '[attr.aria-busy]': 'loading() ? "true" : null',
     '(window:wheel)': 'lastManualScroll = now()',
     '(window:touchmove)': 'lastManualScroll = now()',
     '(window:beforeunload)': 'warnUnsaved($event)',
@@ -46,14 +48,20 @@ const NO_MOTION = 'animate-none!';
   template: `
     @if (state.loadError() && !state.detail()) {
       <p class="rounded-2xl border border-surface-800 p-8 text-center text-surface-400">Döküm bulunamadı ya da sunucuya ulaşılamadı.</p>
+    } @else if (loading()) {
+      <app-transcript-skeleton [showTitle]="showTitle()" />
     }
+    <!-- Always in the page, so that it is announced when it says something. -->
+    <span class="sr-only" aria-live="polite" data-load-status>{{ loading() ? 'Döküm yükleniyor…' : '' }}</span>
 
     @if (state.detail(); as d) {
       <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div class="min-w-0">
-          <h1 class="truncate font-display text-4xl text-surface-0 md:text-5xl">{{ d.name }}</h1>
+          @if (showTitle()) {
+            <h1 class="truncate font-display text-4xl text-surface-0 md:text-5xl">{{ d.name }}</h1>
+          }
           <!-- Each fact is a unit of its own, so a narrow screen breaks the line between facts, never inside one; a gap, not a dot, parts them. -->
-          <p class="mt-2 flex flex-wrap gap-x-5 gap-y-1 font-mono text-sm text-surface-400">
+          <p data-meta class="flex flex-wrap gap-x-5 gap-y-1 font-mono text-sm text-surface-400" [class.mt-2]="showTitle()">
             <span>{{ d.createdAt | date: 'dd.MM.yyyy HH:mm' }}</span>
             @if (d.durationSeconds !== null) {
               <span>{{ clock(d.durationSeconds * 1000) }}</span>
@@ -162,6 +170,8 @@ const NO_MOTION = 'animate-none!';
 })
 export class TranscriptView implements OnInit {
   readonly id = input.required<string>();
+  /** The recording's name as the big title; off where something else (the drawer's header) already says it. */
+  readonly showTitle = input(true);
   /** The recording's color, tags and note as just saved, so a list around the view can show them on its row at once. */
   readonly organizationSaved = output<{ id: string } & OrganizationUpdate>();
 
@@ -171,6 +181,8 @@ export class TranscriptView implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly audioBar = viewChild(AudioBar);
 
+  /** Nothing has come yet, and nothing has failed: the skeleton stands in. A recording that cannot be found is not "loading". */
+  protected readonly loading = computed(() => !this.state.detail() && !this.state.loadError());
   protected readonly noMotion = NO_MOTION;
   protected lastManualScroll = 0;
   protected readonly formats: { label: string; value: ExportFormat }[] = [

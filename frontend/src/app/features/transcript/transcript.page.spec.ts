@@ -60,6 +60,28 @@ describe('TranscriptPage', () => {
     expect(el.querySelector('app-transcript-view h1')!.textContent).toContain(detail().name);
   });
 
+  it('shows the way back and a skeleton of the page while the recording is on its way', async () => {
+    const fixture = TestBed.createComponent(TranscriptPage);
+    fixture.componentRef.setInput('id', 'abc');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(backLink(el).textContent!.trim()).toBe('Ana sayfa');
+    expect(el.querySelector('app-transcript-view app-transcript-skeleton')).not.toBeNull();
+    // The page's own title is part of the skeleton, since the page (unlike the drawer) has no other.
+    expect(el.querySelectorAll('app-transcript-skeleton > div:first-child > p-skeleton').length).toBe(1);
+    expect(el.textContent).not.toContain('Döküm bulunamadı');
+
+    http.expectOne('/api/transcripts/abc').flush(detail());
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    http.expectOne('/api/organizer').flush({ colors: [], tags: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(el.querySelector('app-transcript-skeleton')).toBeNull();
+    expect(el.querySelector('app-transcript-view h1')).not.toBeNull();
+  });
+
   it('leads back to the home page when no list was opened', async () => {
     const { el } = await open(detail());
     expect(backLink(el).getAttribute('href')).toBe('/');

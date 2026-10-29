@@ -349,7 +349,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
     const answerDrawer = async (id: string, name: string) => {
       const request = await vi.waitFor(() => http.expectOne((r) => r.method === 'GET' && r.url === `/api/transcripts/${id}`));
       request.flush(detail({ id, name }));
-      await vi.waitFor(() => expect(document.body.querySelector('.p-drawer app-transcript-view h1')).not.toBeNull());
+      await vi.waitFor(() => expect(document.body.querySelector('.p-drawer app-transcript-view [data-meta]')).not.toBeNull());
     };
 
     // Tests that only look at the address still open a drawer, and its recording has to be answered before the requests are verified.
@@ -794,7 +794,8 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         await vi.waitFor(() => expect(drawer()).not.toBeNull());
         await answerDrawer('2', 'Toplantı');
         expect(drawer()!.querySelector('.p-drawer-header')!.textContent).toContain('Toplantı');
-        expect(drawer()!.querySelector('app-transcript-view h1')!.textContent).toContain('Toplantı');
+        // Said once: by the header, not again by the view.
+        expect(drawer()!.querySelector('app-transcript-view h1')).toBeNull();
         expect(drawer()!.querySelectorAll('app-block-item').length).toBe(2);
         expect(drawer()!.querySelector('app-audio-bar')).not.toBeNull();
         expect(drawer()!.querySelector('app-organize-panel')).not.toBeNull();
@@ -821,6 +822,74 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         const link = drawer()!.querySelector<HTMLAnchorElement>('.p-drawer-header a')!;
         expect(link.getAttribute('href')).toBe('/t/2');
         expect(link.textContent!.trim()).toBe('Tam sayfada aç');
+      });
+
+      it('says the name of the recording once, in its header', async () => {
+        await openTwo();
+        const named = Array.from(drawer()!.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent!.includes('Toplantı'));
+        expect(named.map((e) => e.className)).toEqual([expect.stringContaining('truncate')]);
+        expect(drawer()!.querySelector('.p-drawer-header')!.textContent).toContain('Toplantı');
+        expect(drawer()!.querySelector('app-transcript-view h1')).toBeNull();
+        // What the view does show under it: the facts, the save status and the downloads.
+        expect(drawer()!.querySelector('app-transcript-view [data-meta]')!.textContent).toContain('2026');
+        expect(drawer()!.querySelector('.p-drawer-header a')!.textContent!.trim()).toBe('Tam sayfada aç');
+      });
+
+      it('waits with a skeleton when its address is opened before the list is here, then shows the recording', async () => {
+        const harness = await RouterTestingHarness.create('/?kayit=2');
+        const list = http.expectOne('/api/transcripts');
+        http.expectOne('/api/organizer').flush(CATALOG);
+        await vi.waitFor(() => expect(drawer()).not.toBeNull());
+        await vi.waitFor(() => expect(drawer()!.querySelector('app-transcript-skeleton')).not.toBeNull());
+
+        // A named dialog already, with the way to the page, and a skeleton for the name and the body; no recording is asked for yet.
+        expect(drawer()!.getAttribute('aria-label')).toBe('Kayıt yükleniyor');
+        expect(drawer()!.querySelector('.p-drawer-header p-skeleton')).not.toBeNull();
+        expect(drawer()!.querySelector('.p-drawer-header a')!.getAttribute('href')).toBe('/t/2');
+        expect(drawer()!.querySelector('app-transcript-skeleton')!.getAttribute('aria-hidden')).toBe('true');
+        expect(drawer()!.querySelector('article')!.getAttribute('aria-busy')).toBe('true');
+        expect(drawer()!.querySelector('app-transcript-view')).toBeNull();
+        http.expectNone((r) => r.url.startsWith('/api/transcripts/'));
+
+        list.flush(RECORDS);
+        await harness.fixture.whenStable();
+        await answerDrawer('2', 'Toplantı');
+
+        expect(drawer()!.querySelector('app-transcript-skeleton')).toBeNull();
+        expect(drawer()!.getAttribute('aria-label')).toBe('Kayıt: Toplantı');
+        expect(drawer()!.querySelector('.p-drawer-header')!.textContent).toContain('Toplantı');
+        expect(drawer()!.querySelector('article')!.getAttribute('aria-busy')).toBeNull();
+        expect(document.body.querySelectorAll('app-recording-drawer').length).toBe(1);
+      });
+
+      it('closes with a word, after the skeleton, when the list arrives without the recording', async () => {
+        const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+        const router = TestBed.inject(Router);
+        const harness = await RouterTestingHarness.create('/?kayit=silinmis');
+        const list = http.expectOne('/api/transcripts');
+        http.expectOne('/api/organizer').flush(CATALOG);
+        await vi.waitFor(() => expect(drawer()!.querySelector('app-transcript-skeleton')).not.toBeNull());
+
+        list.flush(RECORDS);
+        await harness.fixture.whenStable();
+
+        expect(messages).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Kayıt bulunamadı.' }));
+        expect(router.url).toBe('/');
+        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+      });
+
+      it('stays closed, with the error in the page, when the list cannot be fetched', async () => {
+        const harness = await RouterTestingHarness.create('/?kayit=2');
+        http.expectOne('/api/transcripts').flush(null, { status: 500, statusText: 'Server Error' });
+        http.expectOne('/api/organizer').flush(CATALOG);
+        await harness.fixture.whenStable();
+
+        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        expect((harness.routeNativeElement as HTMLElement).textContent).toContain('Liste alınamadı');
+        // Retrying is the table's business; the address keeps the drawer for when the list is back.
+        expect(TestBed.inject(Router).url).toBe('/?kayit=2');
+        // The table's retry timer is still waiting: destroying it ends that.
+        harness.fixture.destroy();
       });
 
       it('moves focus into the drawer when it opens, onto its title rather than a button', async () => {

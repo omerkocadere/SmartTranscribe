@@ -131,6 +131,93 @@ describe('TranscriptView', () => {
     facts.forEach((f) => expect(f.startsWith('·')).toBe(false));
   });
 
+  describe('while it loads', () => {
+    function start() {
+      const fixture = TestBed.createComponent(TranscriptView);
+      fixture.componentRef.setInput('id', 'abc');
+      fixture.detectChanges();
+      return { fixture, el: fixture.nativeElement as HTMLElement, request: http.expectOne('/api/transcripts/abc') };
+    }
+    const skeleton = (el: HTMLElement) => el.querySelector('app-transcript-skeleton');
+
+    it('shows a skeleton shaped like the page, not the "not found" words, until the recording arrives, then the recording', async () => {
+      const { fixture, el, request } = start();
+
+      const placeholder = skeleton(el)!;
+      expect(placeholder.getAttribute('aria-hidden')).toBe('true');
+      // The title and its facts, the audio bar, the conversation, the card beside it.
+      expect(placeholder.querySelectorAll('p-skeleton').length).toBeGreaterThan(15);
+      expect(placeholder.querySelector('.grid')).not.toBeNull();
+      expect(el.textContent).not.toContain('Döküm bulunamadı');
+      expect(el.querySelector('h1')).toBeNull();
+      expect(el.getAttribute('aria-busy')).toBe('true');
+      expect(el.querySelector('[data-load-status]')!.getAttribute('aria-live')).toBe('polite');
+      expect(el.querySelector('[data-load-status]')!.textContent).toBe('Döküm yükleniyor…');
+
+      request.flush(detail({ name: 'Toplantı' }));
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      http.expectOne('/api/organizer').flush({ colors: [], tags: [] });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(skeleton(el)).toBeNull();
+      expect(el.querySelector('h1')!.textContent).toContain('Toplantı');
+      expect(el.getAttribute('aria-busy')).toBeNull();
+      expect(el.querySelector('[data-load-status]')!.textContent).toBe('');
+    });
+
+    it('says the recording was not found only after the load failed, and drops the skeleton then', async () => {
+      const { fixture, el, request } = start();
+      expect(el.textContent).not.toContain('Döküm bulunamadı');
+
+      request.flush(null, { status: 404, statusText: 'Not Found' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(el.textContent).toContain('Döküm bulunamadı');
+      expect(skeleton(el)).toBeNull();
+      expect(el.getAttribute('aria-busy')).toBeNull();
+    });
+
+    it('does not shimmer when the system asks for less motion', () => {
+      vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {} }));
+      try {
+        const { el } = start();
+        expect(el.querySelector('app-transcript-skeleton p-skeleton')!.classList).toContain('p-skeleton-animation-none');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
+  describe('its title', () => {
+    it('is the recording name as the page heading, with the facts under it', async () => {
+      const { el } = await open(detail({ name: 'Toplantı' }));
+      expect(el.querySelector('h1')!.textContent).toContain('Toplantı');
+      expect(el.querySelector('[data-meta]')!.classList).toContain('mt-2');
+    });
+
+    it('can be left out where something else says the name, keeping the facts', async () => {
+      const fixture = TestBed.createComponent(TranscriptView);
+      fixture.componentRef.setInput('id', 'abc');
+      fixture.componentRef.setInput('showTitle', false);
+      fixture.detectChanges();
+      http.expectOne('/api/transcripts/abc').flush(detail({ name: 'Toplantı' }));
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      http.expectOne('/api/organizer').flush({ colors: [], tags: [] });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('h1')).toBeNull();
+      expect(el.textContent).not.toContain('Toplantı');
+      expect(el.querySelector('[data-meta]')!.textContent).toContain('22.10.2026');
+      expect(el.querySelector('[data-meta]')!.classList).not.toContain('mt-2');
+    });
+  });
+
   describe('where the organize card sits', () => {
     const cards = (el: HTMLElement) => el.querySelectorAll('app-organize-panel');
     const follows = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);

@@ -436,9 +436,9 @@ interface Row {
     <!-- One color menu for the whole table, opened next to the row's button: none per row. -->
     <app-color-menu [current]="colorTarget()?.colorId ?? null" (pick)="pickColor($event)" />
 
-    <!-- Created when it opens (?kayit=<id>), gone when it closes. -->
-    @if (drawerItem(); as item) {
-      <app-recording-drawer [item]="item" (closed)="closeDrawer()" (saved)="patchRow($event)" />
+    <!-- Created when it opens (?kayit=<id>), gone when it closes. It opens while the list is still on its way, with a skeleton for the recording. -->
+    @if (drawerShown(); as id) {
+      <app-recording-drawer [id]="id" [item]="drawerItem()" (closed)="closeDrawer()" (saved)="patchRow($event)" />
     }
 
     <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" (closed)="manageClosed()" />
@@ -537,6 +537,11 @@ export class RecordingsTable {
   protected readonly drawerItem = computed(() => {
     const id = this.drawerId();
     return id === null ? null : (this.items().find((t) => t.id === id) ?? null);
+  });
+  /** The id of the drawer that is up: the recording is in the list, or the list is still on its way and the drawer waits for it. Else null. */
+  protected readonly drawerShown = computed(() => {
+    const id = this.drawerId();
+    return id !== null && (this.drawerItem() !== null || this.initialLoading()) ? id : null;
   });
   /** The drawer was opened from this list, so its URL is a history entry of its own and closing it is going back. */
   private drawerPushed = false;
