@@ -54,16 +54,17 @@ export const SmartPreset = definePreset(Aura, {
   components: {
     // No text in the app is smaller than text-sm (0.875rem); Aura's tags (status, "#" tags) are 0.75rem.
     tag: { root: { fontSize: '0.875rem' } },
-    // Aura's tooltip is 0.75rem text in a 12.5rem box: too small to read a note. Readable text, room for a paragraph, and a
-    // surface that stands off the near-black page (white on stone-800 is about 15:1) with a thin ring around it.
+    // Aura's tooltip is 0.75rem text in a 12.5rem box: too small to read a note. Readable text and room for a paragraph.
+    // Light on the dark app (stone-900 on stone-100 is about 16:1), so it never blends into a hovered row (surface-800/40)
+    // or the page; the token has no border, so the shadow draws a 1px ring and a drop shadow.
     tooltip: {
       root: {
         fontSize: '1rem',
         maxWidth: '32rem',
         padding: '0.625rem 0.875rem',
-        background: '{surface.800}',
-        color: '{surface.0}',
-        shadow: '0 0 0 1px {surface.600}, 0 4px 12px rgb(0 0 0 / 0.4)',
+        background: '{surface.100}',
+        color: '{surface.900}',
+        shadow: '0 0 0 1px {surface.300}, 0 8px 24px rgb(0 0 0 / 0.55)',
       },
     },
   },
