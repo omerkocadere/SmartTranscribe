@@ -79,8 +79,14 @@ describe('TranscriptPage organization', () => {
   });
 
   it('shows the note, color and tags while the transcript is still being made', async () => {
-    const { note, el } = await open({ ...detail(), status: 'transcribing', document: null, note: 'Önceki not' });
+    const { note, el, fixture } = await open({ ...detail(), status: 'transcribing', document: null, note: 'Önceki not' });
 
+    expect(el.querySelector('[data-note-text]')!.textContent).toBe('Önceki not');
+    [...el.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent!.trim() === 'Düzenle')!.click();
+    fixture.detectChanges();
+    // ngModel writes the field's first value in a microtask.
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
     expect(note().value).toBe('Önceki not');
     expect(note().disabled).toBe(false);
     expect(el.querySelector('p-select')).not.toBeNull();

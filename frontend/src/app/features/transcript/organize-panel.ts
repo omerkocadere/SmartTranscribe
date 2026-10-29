@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { trFold } from '@core/format/tr-fold';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
@@ -9,7 +9,6 @@ import { Button } from 'primeng/button';
 import { MultiSelect } from 'primeng/multiselect';
 import { Select } from 'primeng/select';
 import { Textarea } from 'primeng/textarea';
-import { ManageDialog } from '../organizer/manage-dialog';
 import { OrganizationDraft } from './organization-draft';
 
 const NOTE_MAX = 2000;
@@ -24,17 +23,18 @@ interface ColorOption {
 /** A small card with the color, tags and note of the open recording; works in every job status. */
 @Component({
   selector: 'app-organize-panel',
-  imports: [FormsModule, Select, MultiSelect, Textarea, Button, ManageDialog],
+  imports: [FormsModule, Select, MultiSelect, Textarea, Button],
   host: { class: 'block' },
   template: `
-    <section aria-label="Düzenle" class="rounded-2xl border border-surface-800 bg-surface-900/60 p-4">
-      <h2 class="mb-3 font-display text-xl text-surface-0">Düzenleme</h2>
+    <section aria-labelledby="org-title" class="rounded-2xl border border-surface-800 bg-surface-900/60 p-4">
+      <h2 id="org-title" class="mb-3 font-display text-xl text-surface-0">Düzenleme</h2>
 
       <div class="flex flex-col gap-3">
         <div class="flex min-w-0 flex-col gap-1">
           <label for="org-color" class="text-xs text-surface-400">Renk</label>
           <p-select
             inputId="org-color"
+            ariaLabel="Renk"
             size="small"
             [options]="colorOptions()"
             optionLabel="name"
@@ -82,6 +82,7 @@ interface ColorOption {
             optionValue="id"
             display="chip"
             [filter]="true"
+            ariaFilterLabel="Etiket ara"
             [showToggleAll]="false"
             filterLocale="tr-TR"
             placeholder="Etiket seç"
@@ -111,9 +112,10 @@ interface ColorOption {
           </p-multiselect>
         </div>
 
-        <div class="flex flex-col items-start gap-1">
-          @if (showNote()) {
+        <div #noteActions class="flex flex-col items-start gap-1">
+          @if (editing()) {
             <label for="org-note" class="text-xs text-surface-400">Not</label>
+            <!-- Saved as it is typed (800 ms after the last key); Tamam or Esc only closes the editor. -->
             <textarea
               #noteField
               pTextarea
@@ -126,20 +128,32 @@ interface ColorOption {
               maxlength="2000"
               [ngModel]="draft.value().note"
               (ngModelChange)="draft.setNote($event)"
+              (keydown.escape)="closeNote(false, $event)"
               [attr.aria-describedby]="remaining() < counterFrom ? 'org-note-left' : null"
             ></textarea>
-            <span id="org-note-left" class="text-xs text-surface-400">
-              @if (remaining() < counterFrom) {
-                {{ remaining() }} karakter kaldı
-              }
-            </span>
+            <div class="flex w-full items-center justify-between gap-2">
+              <span id="org-note-left" class="text-xs text-surface-400">
+                @if (remaining() < counterFrom) {
+                  {{ remaining() }} karakter kaldı
+                }
+              </span>
+              <p-button type="button" label="Tamam" size="small" text (onClick)="closeNote(true)" />
+            </div>
+          } @else if (draft.value().note) {
+            <span class="text-xs text-surface-400">Not</span>
+            <div class="flex w-full items-start justify-between gap-2">
+              <p data-note-text class="min-w-0 flex-1 text-sm break-words whitespace-pre-line text-surface-100">{{ draft.value().note }}</p>
+              <p-button class="shrink-0" type="button" icon="pi pi-pencil" label="Düzenle" ariaLabel="Notu düzenle" size="small" text (onClick)="openNote()" />
+            </div>
           } @else {
-            <p-button type="button" label="+ Not ekle" size="small" text (onClick)="openNote()" />
+            <div class="flex w-full justify-end">
+              <p-button type="button" label="+ Not ekle" size="small" text (onClick)="openNote()" />
+            </div>
           }
         </div>
       </div>
 
-      <div class="mt-2 flex flex-col items-start gap-1">
+      <div class="mt-2">
         <span class="flex items-center gap-1.5 text-xs" aria-live="polite" [class]="saveClass()">
           @switch (draft.saveState()) {
             @case ('pending') { <i class="pi pi-circle-fill text-[0.4rem]" aria-hidden="true"></i> Değişiklik var }
@@ -148,9 +162,7 @@ interface ColorOption {
             @case ('error') { <i class="pi pi-exclamation-circle text-xs" aria-hidden="true"></i> Kaydedilemedi, tekrar denenecek }
           }
         </span>
-        <p-button type="button" label="Renkleri ve etiketleri yönet" severity="secondary" size="small" link (onClick)="managing.set(true)" />
       </div>
-      <app-manage-dialog [(visible)]="managing" />
     </section>
   `,
 })
@@ -164,17 +176,15 @@ export class OrganizePanel {
   /** What is typed in the tag filter right now. */
   protected readonly typedTag = signal('');
   protected readonly creatingTag = signal(false);
-  /** The manage dialog is open. */
-  protected readonly managing = signal(false);
 
   private readonly injector = inject(Injector);
   private readonly noteField = viewChild<ElementRef<HTMLTextAreaElement>>('noteField');
+  private readonly noteActions = viewChild<ElementRef<HTMLElement>>('noteActions');
   /**
-   * The note field is on show: "+ Not ekle" was clicked, or the recording has a note. It stays on show once it
-   * is (see the constructor), so clearing the note does not swap the field for the button under the cursor.
+   * The note is being edited. A note is read as plain text until "Düzenle" (or "+ Not ekle") opens the editor, which
+   * stays open until Tamam or Esc, so clearing the text does not swap the field for a button under the cursor.
    */
-  private readonly noteOpened = signal(false);
-  protected readonly showNote = computed(() => this.noteOpened() || this.draft.value().note !== '');
+  protected readonly editing = signal(false);
 
   protected readonly colorOptions = computed<ColorOption[]>(() => [
     { id: null, name: 'Yok', hex: null },
@@ -196,18 +206,28 @@ export class OrganizePanel {
   });
 
   constructor() {
-    effect(() => {
-      if (this.draft.value().note !== '') this.noteOpened.set(true);
-    });
     this.catalog.load().catch(() =>
       this.messages.add({ severity: 'warn', summary: 'Renkler ve etiketler yüklenemedi', detail: 'Sayfayı yenileyince tekrar denenir.' }),
     );
   }
 
   protected openNote(): void {
-    this.noteOpened.set(true);
+    this.editing.set(true);
     afterNextRender(() => this.noteField()?.nativeElement.focus(), { injector: this.injector });
   }
+
+  /**
+   * Back to reading. Tamam (`save`) also sends what is still waiting for the 800 ms; Esc leaves that to the autosave.
+   * Focus goes to the button that reopens the editor ("Düzenle", or "+ Not ekle" for an empty note).
+   */
+  protected closeNote(save: boolean, event?: Event): void {
+    event?.preventDefault();
+    this.editing.set(false);
+    if (save) void this.draft.flushNow();
+    afterNextRender(() => this.noteActions()?.nativeElement.querySelector('button')?.focus(), { injector: this.injector });
+  }
+
+
 
   /** The multiselect reports the whole list; the draft takes one tag at a time. */
   protected changeTags(ids: string[]): void {

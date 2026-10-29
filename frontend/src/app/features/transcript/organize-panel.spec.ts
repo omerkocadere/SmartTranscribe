@@ -57,16 +57,19 @@ describe('OrganizePanel', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const note = () => el.querySelector<HTMLTextAreaElement>('textarea')!;
-    const addNote = () => [...el.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent!.trim() === '+ Not ekle');
-    /** An empty note is just the "+ Not ekle" button; this opens the field the way a user does. */
+    const button = (label: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent!.trim() === label);
+    const addNote = () => button('+ Not ekle');
+    /** The note as text, when it is not being edited. */
+    const noteText = () => el.querySelector<HTMLElement>('[data-note-text]');
+    /** Opens the editor the way a user does: "+ Not ekle" for an empty note, "Düzenle" for one with text. */
     const openNote = () => {
-      addNote()!.click();
+      (addNote() ?? button('Düzenle'))!.click();
       fixture.detectChanges();
       return note();
     };
     const status = () => el.querySelector('[aria-live="polite"]')!.textContent ?? '';
     const panel = () => fixture.debugElement.query(By.directive(OrganizePanel)).componentInstance as { createTag(name: string): Promise<void> };
-    return { fixture, el, draft, note, addNote, openNote, status, panel };
+    return { fixture, el, draft, note, addNote, noteText, button, openNote, status, panel };
   }
 
   /** Lets timers, microtasks and the overlay's animation frames run, then renders. */
@@ -90,10 +93,14 @@ describe('OrganizePanel', () => {
     expect(note.disabled).toBe(false);
   });
 
-  it('is a small card headed "Düzenleme" with small controls', async () => {
+  it('is a small card headed and named "Düzenleme" with small, named controls', async () => {
     const { el } = await render();
 
     expect(el.querySelector('h2')!.textContent!.trim()).toBe('Düzenleme');
+    expect(el.querySelector('section')!.getAttribute('aria-labelledby')).toBe(el.querySelector('h2')!.id);
+    expect(el.querySelector('section')!.hasAttribute('aria-label')).toBe(false);
+    // Named after what it is, not after the color it shows.
+    expect(el.querySelector('p-select [role="combobox"]')!.getAttribute('aria-label')).toBe('Renk');
     expect(el.querySelector('p-select')!.classList).toContain('p-select-sm');
     expect(el.querySelector('p-multiselect')!.classList).toContain('p-multiselect-sm');
   });
@@ -114,17 +121,69 @@ describe('OrganizePanel', () => {
     expect(el.textContent).not.toContain('+ Not ekle');
   });
 
-  it('a recording that has a note shows the field straight away', async () => {
-    const { note, addNote } = await render(summary('ready', { note: 'Önceki not' }));
+  it('a recording that has a note shows it as plain text, with "Düzenle" and no field', async () => {
+    const { note, addNote, noteText, button } = await render(summary('ready', { note: 'Önceki not\nikinci satır' }));
 
-    expect(note().value).toBe('Önceki not');
+    expect(note()).toBeNull();
+    expect(noteText()!.textContent).toBe('Önceki not\nikinci satır');
+    expect(noteText()!.classList).toContain('whitespace-pre-line');
+    expect(button('Düzenle')!.getAttribute('aria-label')).toBe('Notu düzenle');
     expect(addNote()).toBeUndefined();
   });
 
-  it('clearing an existing note keeps the field (and the cursor) in place instead of swapping it for "+ Not ekle"', async () => {
-    const { el, fixture, note, addNote } = await render(summary('ready', { note: 'x' }));
+  it('"Düzenle" opens a focused field with the note, and typing saves it as before', async () => {
+    const { fixture, note, noteText, button } = await render(summary('ready', { note: 'Önceki not' }));
+
+    button('Düzenle')!.click();
+    fixture.detectChanges();
+    await settle(fixture); // ngModel writes the field's value a microtask later
+
+    expect(note().value).toBe('Önceki not');
+    expect(document.activeElement).toBe(note());
+    expect(noteText()).toBeNull();
+
+    type(note(), 'Yeni not');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(http.expectOne(PUT).request.body.note).toBe('Yeni not');
+  });
+
+  it('Tamam sends what is still waiting, goes back to the text and puts focus on "Düzenle"', async () => {
+    const { fixture, note, noteText, button, openNote } = await render();
+
+    type(openNote(), 'Bitti');
+    button('Tamam')!.click();
+    fixture.detectChanges();
+    await settle(fixture);
+
+    // No 800 ms wait: Tamam sends it at once.
+    expect(http.expectOne(PUT).request.body.note).toBe('Bitti');
+    expect(note()).toBeNull();
+    expect(noteText()!.textContent).toBe('Bitti');
+    expect(document.activeElement).toBe(button('Düzenle'));
+  });
+
+  it('Esc goes back to the text too, keeping what was typed for the autosave', async () => {
+    const { fixture, note, noteText, button } = await render(summary('ready', { note: 'x' }));
+    button('Düzenle')!.click();
+    fixture.detectChanges();
+
+    type(note(), 'xy');
+    note().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    await settle(fixture);
+
+    expect(note()).toBeNull();
+    expect(noteText()!.textContent).toBe('xy');
+    expect(document.activeElement).toBe(button('Düzenle'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(http.expectOne(PUT).request.body.note).toBe('xy');
+  });
+
+  it('clearing the note keeps the field (and the cursor) in place; after Tamam an empty note is "+ Not ekle" again', async () => {
+    const { el, fixture, note, addNote, button } = await render(summary('ready', { note: 'x' }));
+    button('Düzenle')!.click();
+    fixture.detectChanges();
     const field = note();
-    field.focus();
 
     type(field, '');
     await settle(fixture);
@@ -134,8 +193,13 @@ describe('OrganizePanel', () => {
     expect(addNote()).toBeUndefined();
     expect(el.textContent).not.toContain('+ Not ekle');
 
-    await vi.advanceTimersByTimeAsync(800);
+    button('Tamam')!.click();
+    fixture.detectChanges();
+    await settle(fixture);
     http.expectOne(PUT).flush(null);
+
+    expect(note()).toBeNull();
+    expect(document.activeElement).toBe(addNote());
   });
 
   it('keeps the save state visible while the note field is still closed', async () => {
@@ -203,7 +267,8 @@ describe('OrganizePanel', () => {
   });
 
   it('counts the characters left only when fewer than 200 remain', async () => {
-    const { el, fixture, note } = await render(summary('ready', { note: 'x'.repeat(1800) }));
+    const { el, fixture, note, openNote } = await render(summary('ready', { note: 'x'.repeat(1800) }));
+    openNote();
     expect(el.textContent).not.toContain('karakter kaldı');
 
     type(note(), 'x'.repeat(1801));
@@ -273,6 +338,16 @@ describe('OrganizePanel', () => {
     expect(http.expectOne(PUT).request.body.tagIds).toEqual(['acil']);
   });
 
+  it('names the tag search field', async () => {
+    const { el, fixture } = await render();
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+    tags.show();
+    await settle(fixture);
+    expect(el.querySelector('input.p-multiselect-filter')!.getAttribute('aria-label')).toBe('Etiket ara');
+    tags.hide();
+    await settle(fixture);
+  });
+
   it('does not offer to create a name a tag already has', async () => {
     const { el, fixture } = await render();
     const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
@@ -325,15 +400,9 @@ describe('OrganizePanel', () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Etiket oluşturuldu, ancak liste yenilenemedi.' }));
   });
 
-  it('opens the manage dialog from a link under the pickers', async () => {
-    const { el, fixture } = await render();
-    const link = Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Renkleri ve etiketleri yönet')!;
-
-    link.click();
-    fixture.detectChanges();
-    http.expectOne('/api/transcripts').flush([]);
-    await settle(fixture);
-
-    expect(document.body.querySelector('[role="dialog"]')!.textContent).toContain('Renkler');
+  it('leaves managing colors and tags to the recordings list', async () => {
+    const { el } = await render();
+    expect(Array.from(el.querySelectorAll('button')).some((b) => b.textContent!.trim() === 'Renkleri ve etiketleri yönet')).toBe(false);
+    expect(el.querySelector('app-manage-dialog')).toBeNull();
   });
 });
