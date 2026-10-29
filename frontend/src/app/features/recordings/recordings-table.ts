@@ -1,17 +1,16 @@
-import { formatDate } from '@angular/common';
+import { formatDate, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, inject, Injector, input, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import {
   BulkDeleteResult,
   BulkOrganizeRequest,
   BulkOrganizeResult,
   isInProgress,
-  JobStatus,
+  OrganizationUpdate,
   OrganizerTag,
-  STATUS_LABELS,
   TranscriptSummary,
 } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
@@ -25,9 +24,9 @@ import { ConfirmationService, MessageService, SortMeta } from 'primeng/api';
 import { Button } from 'primeng/button';
 import { Checkbox } from 'primeng/checkbox';
 import { Listbox } from 'primeng/listbox';
-import { Popover } from 'primeng/popover';
 import { Table, TableModule, TablePageEvent } from 'primeng/table';
 import { Tag } from 'primeng/tag';
+import { Tooltip } from 'primeng/tooltip';
 import { lastValueFrom } from 'rxjs';
 import { BulkBar } from '../home/bulk-bar';
 import { ColorMenu } from '../home/color-menu';
@@ -37,24 +36,18 @@ import { ManageDialog } from '../organizer/manage-dialog';
 import { colorFilterValue, colorOptions, tagFilterValue, tagOptions, withColorFilter, withTagFilter } from './filter-options';
 import { hasOpenOverlay } from './open-overlay';
 import { ListReturn } from './list-return';
+import { RecordingDrawer } from './recording-drawer';
 import { SearchField } from './search-field';
+import { STATUS_SEVERITY, statusText, TagSeverity } from './status-severity';
 
 const POLL_MS = 2000;
 const ERROR_RETRY_MS = 5000;
 /** Page sizes on offer on both pages; the first is the default. */
 const PAGE_SIZES: readonly number[] = [25, 50];
+/** The URL key of the recording open in the drawer. */
+const DRAWER_KEY = 'kayit';
 /** Controls inside a row that do their own thing: a click on them does not open the recording. */
 const ROW_CONTROLS = 'a, button, input, label, p-checkbox, p-button, [role="button"], [role="checkbox"]';
-
-type TagSeverity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
-
-const SEVERITY: Record<JobStatus, TagSeverity> = {
-  queued: 'secondary',
-  converting: 'info',
-  transcribing: 'info',
-  ready: 'success',
-  failed: 'danger',
-};
 
 /** The orders behind the sortable headers, as the table's field and direction (1 ascending, -1 descending). */
 const SORT_COLUMNS: Record<SortKey, SortMeta> = {
@@ -93,7 +86,7 @@ interface Row {
  */
 @Component({
   selector: 'app-recordings-table',
-  imports: [RouterLink, FormsModule, TableModule, Button, Checkbox, Listbox, Popover, Tag, SearchField, ColorMenu, BulkBar, ManageDialog],
+  imports: [FormsModule, TableModule, Button, Checkbox, Listbox, Tag, Tooltip, SearchField, ColorMenu, BulkBar, ManageDialog, RecordingDrawer],
   host: {
     class: 'block',
     // Room under the last row for the bulk bar, which is stuck to the bottom of the screen.
@@ -116,7 +109,17 @@ interface Row {
             <p-button label="Filtreleri temizle" size="small" [link]="true" (onClick)="clearFilters()" />
           }
         }
-        <p-button class="ml-auto" label="Renkleri ve etiketleri yönet" severity="secondary" size="small" [link]="true" [pt]="dialogButtonPt" (onClick)="openManage()" />
+        <p-button
+          class="ml-auto"
+          label="Yenile"
+          icon="pi pi-refresh"
+          severity="secondary"
+          size="small"
+          [text]="true"
+          [loading]="refreshing()"
+          (onClick)="refresh()"
+        />
+        <p-button label="Renkleri ve etiketleri yönet" severity="secondary" size="small" [link]="true" [pt]="dialogButtonPt" (onClick)="openManage()" />
       </div>
 
       <p-table
@@ -252,7 +255,7 @@ interface Row {
             }
             <th>Not</th>
             <th>Durum</th>
-            <th><span class="sr-only">Sil</span></th>
+            <th><span class="sr-only">İşlemler</span></th>
           </tr>
         </ng-template>
 
@@ -314,21 +317,34 @@ interface Row {
             }
             <td>
               @if (row.item.note) {
-                <!-- A button, not a hover tooltip: it has to work from the keyboard and on touch screens. -->
-                <p-button
-                  icon="pi pi-comment"
-                  severity="secondary"
-                  size="small"
-                  [text]="true"
-                  [rounded]="true"
-                  [pt]="dialogButtonPt"
-                  [ariaLabel]="'Not: ' + row.item.name"
-                  (onClick)="toggleNote(row.item.id, $event)"
-                />
+                <!-- The note shows on hover and on keyboard focus; screen readers get it from the label. A click is a row click. -->
+                <i
+                  data-note-icon
+                  class="pi pi-comment rounded p-1 text-surface-300 focus-visible:outline-2 focus-visible:outline-primary"
+                  tabindex="0"
+                  role="img"
+                  [attr.aria-label]="'Not: ' + row.item.name + ': ' + row.item.note"
+                  [pTooltip]="row.item.note"
+                  tooltipPosition="left"
+                  tooltipEvent="both"
+                  [showDelay]="150"
+                  [hideOnEscape]="true"
+                  [autoHide]="false"
+                  [tooltipStyleClass]="noteTooltipClass"
+                ></i>
               }
             </td>
             <td><p-tag [value]="row.statusText" [severity]="row.severity" [rounded]="true" /></td>
-            <td class="text-right">
+            <td class="text-right whitespace-nowrap">
+              <p-button
+                icon="pi pi-external-link"
+                severity="secondary"
+                size="small"
+                [text]="true"
+                [rounded]="true"
+                [ariaLabel]="row.item.name + ' dökümünü aç'"
+                (onClick)="openPage(row.item.id)"
+              />
               <p-button
                 icon="pi pi-trash"
                 severity="secondary"
@@ -371,17 +387,13 @@ interface Row {
       />
     }
 
-    <!-- One color menu and one note popover for the whole table, opened next to the row's button: none per row. -->
+    <!-- One color menu for the whole table, opened next to the row's button: none per row. -->
     <app-color-menu [current]="colorTarget()?.colorId ?? null" (pick)="pickColor($event)" />
-    <p-popover [ariaLabel]="(noteTarget()?.name ?? '') + ' notu'" (onHide)="noteClosed()">
-      @if (noteTarget(); as item) {
-        <div class="flex w-72 max-w-full flex-col gap-3">
-          <p data-note class="text-sm break-words whitespace-pre-line text-surface-100">{{ item.note }}</p>
-          <!-- The popover moves focus to its [autofocus] element, so keyboard users land inside it. -->
-          <a autofocus [routerLink]="['/t', item.id]" class="self-start rounded text-sm text-primary underline underline-offset-4">Düzenle</a>
-        </div>
-      }
-    </p-popover>
+
+    <!-- Created when it opens (?kayit=<id>), gone when it closes. -->
+    @if (drawerItem(); as item) {
+      <app-recording-drawer [item]="item" (closed)="closeDrawer()" (remove)="confirmDelete(item)" (saved)="patchRow($event)" />
+    }
 
     <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" (closed)="manageClosed()" />
   `,
@@ -450,31 +462,45 @@ export class RecordingsTable {
       .slice(first, first + this.page().rows)
       .map((item) => {
         const color = item.colorId === null ? undefined : catalog.colors.find((c) => c.id === item.colorId);
-        const { status, partsTotal, partsDone, durationSeconds } = item;
+        const { status, durationSeconds } = item;
         return {
           item,
           color: color ? { id: color.id, name: color.name, hex: TONES[color.tone].hex } : null,
           tags: item.tagIds.flatMap((id) => catalog.tags.find((t) => t.id === id) ?? []),
           date: formatDate(item.createdAt, 'dd.MM.yyyy HH:mm', this.locale),
           duration: durationSeconds === null ? null : formatClock(durationSeconds * 1000),
-          statusText: status === 'transcribing' && partsTotal > 1 ? `${STATUS_LABELS[status]} ${partsDone}/${partsTotal}` : STATUS_LABELS[status],
-          severity: SEVERITY[status],
+          statusText: statusText(item),
+          severity: STATUS_SEVERITY[status],
           inProgress: isInProgress(status),
         };
       });
   });
   protected readonly trackRow = (_: number, row: Row) => row.item.id;
+
+  /** The recording open in the drawer (`?kayit=<id>`), once the list has it. */
+  private readonly drawerId = computed(() => this.params().get(DRAWER_KEY));
+  protected readonly drawerItem = computed(() => {
+    const id = this.drawerId();
+    return id === null ? null : (this.items().find((t) => t.id === id) ?? null);
+  });
+  /** The drawer was opened from this list, so its URL is a history entry of its own and closing it is going back. */
+  private drawerPushed = false;
+  /** "Yenile" was pressed and its request is on its way. */
+  protected readonly refreshing = signal(false);
+  /**
+   * The whole note, line breaks kept, long words wrapped. One taller than the screen scrolls inside the tooltip, which stays
+   * open while the pointer is on it ([autoHide]=false). Font, width and colors: the theme's tooltip tokens.
+   */
+  protected readonly noteTooltipClass =
+    '[&_.p-tooltip-text]:whitespace-pre-line [&_.p-tooltip-text]:wrap-anywhere [&_.p-tooltip-text]:max-h-[80vh] [&_.p-tooltip-text]:overflow-y-auto';
   protected readonly selectedIdSet = this.selection.ids;
 
-  /** The recording whose note / color menu is open; the shared popover and menu follow it. */
-  private readonly noteId = signal<string | null>(null);
+  /** The recording whose color menu is open; the shared menu follows it. */
   private readonly colorId = signal<string | null>(null);
-  protected readonly noteTarget = computed(() => this.items().find((t) => t.id === this.noteId()) ?? null);
   protected readonly colorTarget = computed(() => {
     const item = this.items().find((t) => t.id === this.colorId());
     return item ? { id: item.id, colorId: this.shownColorId(item) } : null;
   });
-  private readonly notePopover = viewChild.required(Popover);
   private readonly colorMenu = viewChild.required(ColorMenu);
 
   protected readonly columnCount = computed(() => (this.compact() ? 8 : 9));
@@ -490,6 +516,8 @@ export class RecordingsTable {
   /** The manage dialog is open. */
   protected readonly managing = signal(false);
   private readonly table = viewChild(Table);
+  private readonly location = inject(Location);
+  private readonly injector = inject(Injector);
 
   /** A bulk request that comes back after the list was left must not offer an undo of a page that is gone. */
   private destroyed = false;
@@ -497,8 +525,6 @@ export class RecordingsTable {
   private tagging = false;
   /** Where focus goes back to when the manage dialog closes. */
   private restoreManageFocus: (() => void) | null = null;
-  /** The popover forgets its trigger before it reports closing, so the table remembers it to hand focus back. */
-  private noteTrigger: HTMLElement | null = null;
 
   constructor() {
     // The list still works without colors and tags, so a failed load is not an error here; the catalog is empty until it succeeds.
@@ -526,6 +552,26 @@ export class RecordingsTable {
       onCleanup(() => clearTimeout(handle));
     });
 
+    // "Yenile" is done once its request is.
+    effect(() => {
+      if (!this.list.isLoading()) untracked(() => this.refreshing.set(false));
+    });
+
+    // The drawer's entry left the URL (Back, or a navigation elsewhere): it is not ours to go back from any more.
+    effect(() => {
+      if (this.drawerId() === null) this.drawerPushed = false;
+    });
+
+    // A drawer address for a recording the list does not have (deleted, or a wrong link) closes with a word.
+    effect(() => {
+      const id = this.drawerId();
+      if (id === null || !this.list.hasValue() || this.drawerItem()) return;
+      untracked(() => {
+        this.messages.add({ severity: 'warn', summary: 'Kayıt bulunamadı.' });
+        this.setDrawer(null, true);
+      });
+    });
+
     // A color, tag or note saved on a recording page after this list loaded (the page's last save can finish late).
     const events = inject(OrganizationEvents);
     let seen = events.saved();
@@ -540,7 +586,8 @@ export class RecordingsTable {
     effect(() => {
       const params = this.params();
       untracked(() => {
-        const queryParams = Object.fromEntries(params.keys.map((key) => [key, params.get(key)]));
+        // The drawer is not part of the list's address: coming back opens the list, not the drawer.
+        const queryParams = Object.fromEntries(params.keys.filter((key) => key !== DRAWER_KEY).map((key) => [key, params.get(key)]));
         this.listReturn.remember(this.router.serializeUrl(this.router.createUrlTree([], { relativeTo: this.route, queryParams })));
       });
     });
@@ -632,6 +679,10 @@ export class RecordingsTable {
           restoreFocus();
           return;
         }
+        if (this.drawerId() === item.id) {
+          this.drawerPushed = false;
+          this.setDrawer(null, true);
+        }
         this.list.reload();
         // Its row, and the button that had focus, are going away: "Tümünü seç" heads the same table.
         this.focusSelectAll();
@@ -641,21 +692,65 @@ export class RecordingsTable {
   }
 
   /**
-   * A click on the row opens the recording, unless it was meant for a control in the row (checkbox, color, note, delete)
-   * or it ends a text selection.
+   * A click on the row opens its drawer, unless it was meant for a control in the row (checkbox, color, open, delete)
+   * or it ends a text selection. The note icon is not a control: a click on it is a row click.
    */
   protected openRow(event: MouseEvent, id: string): void {
     if (event.target instanceof Element && event.target.closest(ROW_CONTROLS)) return;
     const selection = document.getSelection();
     if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-    void this.router.navigate(['/t', id]);
+    this.openDrawer(id);
   }
 
   /** Enter on the row itself; Enter on a control inside it is that control's. */
   protected openRowFromKeyboard(event: Event, id: string): void {
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
+    this.openDrawer(id);
+  }
+
+  /** The recording's own page, straight from its row. */
+  protected openPage(id: string): void {
     void this.router.navigate(['/t', id]);
+  }
+
+  /** Opening is a history entry of its own: Back closes the drawer. */
+  private openDrawer(id: string): void {
+    this.drawerPushed = true;
+    this.setDrawer(id, false);
+  }
+
+  /** Back to the list as it was; focus goes to the row the drawer was opened from. */
+  protected closeDrawer(): void {
+    const id = this.drawerId();
+    if (this.drawerPushed) {
+      this.drawerPushed = false;
+      this.location.back();
+    } else {
+      // Opened from a reload or a shared link: there is no list entry behind it to go back to.
+      this.setDrawer(null, true);
+    }
+    if (id) afterNextRender(() => this.rowElement(id)?.focus(), { injector: this.injector });
+  }
+
+  private setDrawer(id: string | null, replaceUrl: boolean): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { [DRAWER_KEY]: id }, queryParamsHandling: 'merge', replaceUrl });
+  }
+
+  private rowElement(id: string): HTMLElement | null {
+    const host: HTMLElement | undefined = this.table()?.el.nativeElement;
+    return Array.from(host?.querySelectorAll<HTMLElement>('tr[data-id]') ?? []).find((row) => row.dataset['id'] === id) ?? null;
+  }
+
+  /** What the drawer saved, shown on its row at once: nothing is fetched. */
+  protected patchRow({ id, ...organization }: { id: string } & OrganizationUpdate): void {
+    this.list.update((items) => items?.map((t) => (t.id === id ? { ...t, ...organization } : t)));
+  }
+
+  /** "Yenile": fetch the list again and show it as it comes. */
+  protected refresh(): void {
+    this.refreshing.set(true);
+    this.list.reload();
   }
 
   protected toggleRow(id: string, shift: boolean): void {
@@ -683,12 +778,6 @@ export class RecordingsTable {
     this.clearSelection();
   }
 
-  protected toggleNote(id: string, event: Event): void {
-    this.noteTrigger = event.currentTarget as HTMLElement;
-    this.noteId.set(id);
-    this.notePopover().toggle(event);
-  }
-
   protected toggleColor(id: string, event: Event): void {
     this.colorId.set(id);
     this.colorMenu().toggle(event);
@@ -697,12 +786,6 @@ export class RecordingsTable {
   protected pickColor(colorId: string | null): void {
     const target = this.colorTarget();
     if (target) void this.setColor([target.id], colorId);
-  }
-
-  /** Closing with Escape leaves focus inside a popover that is about to vanish; put it back on the note button. A click elsewhere keeps its own focus. */
-  protected noteClosed(): void {
-    const active = document.activeElement;
-    if (!active || active === document.body || this.notePopover().container?.contains(active)) this.noteTrigger?.focus();
   }
 
   /**

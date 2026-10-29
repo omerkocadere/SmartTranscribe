@@ -25,4 +25,12 @@ describe('hasOpenOverlay', () => {
     add('<div role="dialog" style="display: none"><p>Not</p></div>');
     expect(hasOpenOverlay()).toBe(false);
   });
+
+  it('is true for an open drawer and a shown tooltip', () => {
+    add('<div class="p-drawer"><div>Kayıt</div></div>');
+    expect(hasOpenOverlay()).toBe(true);
+    document.body.replaceChildren();
+    add('<div class="p-tooltip" role="tooltip"><div class="p-tooltip-text">Not</div></div>');
+    expect(hasOpenOverlay()).toBe(true);
+  });
 });

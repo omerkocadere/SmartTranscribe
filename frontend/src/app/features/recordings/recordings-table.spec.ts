@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Location } from '@angular/common';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -203,7 +204,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
       const { el, funnel } = await open('/');
       expect(el.querySelector('p-table table[role="table"]')).not.toBeNull();
       const headers = Array.from(el.querySelectorAll('thead th')).map((th) => th.textContent!.trim());
-      expect(headers).toEqual(['', 'Renk', 'Ad', 'Etiketler', 'Tarih', 'Süre', 'Not', 'Durum', 'Sil']);
+      expect(headers).toEqual(['', 'Renk', 'Ad', 'Etiketler', 'Tarih', 'Süre', 'Not', 'Durum', 'İşlemler']);
       for (const column of ['Renk', 'Etiket'] as const) {
         const button = funnel(column);
         expect(button.getAttribute('aria-label')).toBe(`${column} filtresi`);
@@ -478,26 +479,14 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
       expect(second.querySelector<HTMLElement>('td[data-color-line]')!.style.boxShadow).toBe('');
     });
 
-    it('has one color menu and one note popover for the whole table, not one per row', async () => {
+    it('has one color menu for the whole table, not one per row', async () => {
       const many = Array.from({ length: 12 }, (_, i) => summary('ready', { id: `n${i}`, name: `Notlu ${i}`, note: `not ${i}` }));
       const { el } = await open('/', many);
       expect(el.querySelectorAll('tbody tr[data-id]')).toHaveLength(12);
       expect(el.querySelectorAll('app-color-menu')).toHaveLength(1);
-      // The color menu's own popover and the note popover.
-      expect(el.querySelectorAll('p-popover')).toHaveLength(2);
+      // The color menu's own popover.
+      expect(el.querySelectorAll('p-popover')).toHaveLength(1);
       expect(el.querySelectorAll('tbody p-popover, tbody app-color-menu')).toHaveLength(0);
-    });
-
-    it('opens the shared note popover with the note of the row whose button was pressed', async () => {
-      const { rows, settle } = await open('/', [
-        summary('ready', { id: 'a', name: 'Birinci', note: 'ilk not', createdAt: '2026-10-20T10:00:00+03:00' }),
-        summary('ready', { id: 'b', name: 'İkinci', note: 'ikinci not', createdAt: '2026-10-19T10:00:00+03:00' }),
-      ]);
-      rows()[1].querySelector<HTMLButtonElement>('button[aria-label="Not: İkinci"]')!.click();
-      await settle();
-      const popover = document.body.querySelector<HTMLElement>('.p-popover[role="dialog"]')!;
-      expect(popover.getAttribute('aria-label')).toBe('İkinci notu');
-      expect(popover.querySelector('[data-note]')!.textContent).toBe('ikinci not');
     });
 
     it('ignores a color that is no longer in the catalog', async () => {
@@ -507,24 +496,27 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
     });
 
     describe('row click', () => {
-      it('opens the recording from an empty part of the row', async () => {
+      it('opens the drawer from an empty part of the row', async () => {
         const { rows, router, settle } = await open('/');
         rows()[1].querySelectorAll('td')[4].click(); // the date
         await settle();
-        expect(router.url).toBe('/t/2');
+        expect(router.url).toBe('/?kayit=2');
       });
 
-      it('does not open it from the checkbox, the color, the note or the delete button', async () => {
+      it('does not open it from the checkbox, the color or the delete button, but does from the note icon', async () => {
         const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
         const { rows, router, settle } = await open('/');
         const row = rows()[0];
         row.querySelector<HTMLInputElement>('p-checkbox input')!.click();
         row.querySelector<HTMLButtonElement>('button[aria-label^="Rengi değiştir"]')!.click();
-        row.querySelector<HTMLButtonElement>('button[aria-label^="Not:"]')!.click();
         row.querySelector<HTMLButtonElement>('button[aria-label$="dökümünü sil"]')!.click();
         await settle();
         expect(router.url).toBe('/');
         expect(confirm).toHaveBeenCalledTimes(1);
+
+        row.querySelector<HTMLElement>('[data-note-icon]')!.click();
+        await settle();
+        expect(router.url).toBe('/?kayit=1');
       });
 
       it('does not open it when the click ends a text selection', async () => {
@@ -537,11 +529,11 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         expect(router.url).toBe('/');
       });
 
-      it('opens the recording from a click on the name text', async () => {
+      it('opens the drawer from a click on the name text', async () => {
         const { rows, router, settle } = await open('/');
         rows()[2].querySelector<HTMLElement>('[data-name]')!.click();
         await settle();
-        expect(router.url).toBe('/t/3');
+        expect(router.url).toBe('/?kayit=3');
       });
 
       it('can be reached with Tab and opened with Enter, which a control in the row keeps for itself', async () => {
@@ -557,7 +549,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         row.focus();
         row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await settle();
-        expect(router.url).toBe('/t/2');
+        expect(router.url).toBe('/?kayit=2');
       });
 
       it('shows that the row can be clicked and where focus is', async () => {
@@ -565,6 +557,152 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         expect(rows()[0].className).toContain('cursor-pointer');
         expect(rows()[0].className).toContain('focus-visible:outline-primary');
       });
+
+      it('goes straight to the recording page with "Dökümü aç"', async () => {
+        const { rows, router, settle } = await open('/?renk=yapilacak');
+        rows()[0].querySelector<HTMLButtonElement>('button[aria-label="Telefon dökümünü aç"]')!.click();
+        await settle();
+        expect(router.url).toBe('/t/3');
+        expect(TestBed.inject(ListReturn).url()).toBe('/?renk=yapilacak');
+      });
+    });
+
+    describe('drawer', () => {
+      const drawer = () => document.body.querySelector<HTMLElement>('.p-drawer');
+      const drawerButton = (label: string) =>
+        Array.from(drawer()?.querySelectorAll<HTMLButtonElement>('button') ?? []).find((b) => b.textContent!.trim() === label);
+
+      it('shows the recording with its organize card, and Back closes it', async () => {
+        const { rows, router, settle } = await open('/');
+        rows()[1].querySelectorAll('td')[4].click();
+        await settle();
+
+        expect(router.url).toBe('/?kayit=2');
+        await vi.waitFor(() => expect(drawer()).not.toBeNull());
+        expect(drawer()!.textContent).toContain('Toplantı');
+        expect(drawer()!.querySelector('app-organize-panel')).not.toBeNull();
+        expect(drawer()!.querySelector('a[href="/t/2"]')!.textContent).toContain('Dökümü aç');
+
+        // Back takes the drawer's entry off the address, which is what closes it.
+        await router.navigateByUrl('/');
+        await settle();
+        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+      });
+
+      it('goes back in the history when closed, since opening it added an entry', async () => {
+        const back = vi.spyOn(TestBed.inject(Location), 'back');
+        const { rows, settle } = await open('/');
+        rows()[1].querySelectorAll('td')[4].click();
+        await settle();
+        await vi.waitFor(() => expect(drawer()).not.toBeNull());
+
+        drawer()!.querySelector<HTMLButtonElement>('button[aria-label="Kapat"]')!.click();
+        await settle();
+
+        expect(back).toHaveBeenCalledTimes(1);
+      });
+
+      it('replaces the address when closed after a reload, since there is no list entry behind it', async () => {
+        const back = vi.spyOn(TestBed.inject(Location), 'back');
+        const { router, settle } = await open('/?kayit=2');
+        await settle();
+        await vi.waitFor(() => expect(drawer()).not.toBeNull());
+
+        drawer()!.querySelector<HTMLButtonElement>('button[aria-label="Kapat"]')!.click();
+        await vi.waitFor(() => expect(router.url).toBe('/'));
+        expect(back).not.toHaveBeenCalled();
+      });
+
+      it('opens on a reload of its address, and is not part of the address the recording page leads back to', async () => {
+        const { settle } = await open('/?renk=yapilacak&kayit=3');
+        await settle();
+        await vi.waitFor(() => expect(drawer()).not.toBeNull());
+        expect(drawer()!.textContent).toContain('Telefon');
+        expect(TestBed.inject(ListReturn).url()).toBe('/?renk=yapilacak');
+      });
+
+      it('closes with a word for a recording the list does not have', async () => {
+        const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+        const { router, settle } = await open('/?kayit=silinmis');
+        await settle();
+        expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Kayıt bulunamadı.' }));
+        expect(router.url).toBe('/');
+        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+      });
+
+      it('shows a note saved in the drawer on its row without fetching the list again', async () => {
+        const { rows, settle } = await open('/?kayit=2');
+        await settle();
+        await vi.waitFor(() => expect(drawerButton('+ Not ekle')).toBeDefined());
+        expect(rows()[1].querySelector('[data-note-icon]')).toBeNull();
+
+        drawerButton('+ Not ekle')!.click();
+        await settle();
+        const field = drawer()!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Not"]')!;
+        field.value = 'Çekmeceden not';
+        field.dispatchEvent(new Event('input'));
+        drawerButton('Tamam')!.click();
+        await settle();
+
+        const put = await vi.waitFor(() => http.expectOne('/api/transcripts/2/organization'));
+        expect(put.request.body.note).toBe('Çekmeceden not');
+        put.flush(null);
+        await settle();
+        await settle();
+
+        expect(rows()[1].querySelector('[data-note-icon]')!.getAttribute('aria-label')).toBe('Not: Toplantı: Çekmeceden not');
+        http.expectNone('/api/transcripts');
+      });
+
+      it('closes with Esc before the selection is let go, and gives focus back to its row', async () => {
+        const { rows, el, settle, router } = await open('/');
+        // jsdom's history does not travel; going back is what the router would then do.
+        vi.spyOn(TestBed.inject(Location), 'back').mockImplementation(() => void router.navigateByUrl('/'));
+        el.querySelector<HTMLInputElement>('p-checkbox input[aria-label="Telefon kaydını seç"]')!.click();
+        await settle();
+        rows()[1].querySelectorAll('td')[4].click();
+        await settle();
+        await vi.waitFor(() => expect(drawer()).not.toBeNull());
+
+        // PrimeNG's drawer listens for the legacy key code.
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true } as KeyboardEventInit));
+        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+        await settle();
+
+        expect(el.querySelector('[data-count]')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('1 kayıt seçili');
+        await vi.waitFor(() => expect(document.activeElement).toBe(rows()[1]));
+      });
+
+      it('asks before deleting from the drawer, and closes it once deleted', async () => {
+        const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+        const { router, settle } = await open('/?kayit=2');
+        await settle();
+        await vi.waitFor(() => expect(drawerButton('Sil')).toBeDefined());
+
+        drawerButton('Sil')!.click();
+        const done = confirm.mock.calls[0][0].accept!() as unknown as Promise<void>;
+        http.expectOne('/api/transcripts/2').flush(null);
+        await done;
+        await vi.waitFor(() => expect(router.url).toBe('/'));
+        await vi.waitFor(() => http.expectOne('/api/transcripts').flush([RECORDS[0], RECORDS[2]]));
+        await settle();
+        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+      });
+    });
+
+    it('fetches the list again with "Yenile", showing that it is busy', async () => {
+      const { button, settle, rowNames, harness } = await open('/');
+      const refresh = button('Yenile')!;
+
+      refresh.click();
+      harness.fixture.detectChanges();
+      // whenStable would wait for the request itself.
+      expect(refresh.closest('p-button')!.querySelector('.p-button-loading-icon, [data-p-icon="spinner"], .pi-spin')).not.toBeNull();
+
+      await vi.waitFor(() => http.expectOne('/api/transcripts')).then((r) => r.flush([...RECORDS, summary('ready', { id: '4', name: 'Başka yerden', createdAt: '2026-10-21T10:00:00+03:00' })]));
+      await settle();
+      expect(rowNames()[0]).toBe('Başka yerden');
+      expect(refresh.closest('p-button')!.querySelector('.pi-spin')).toBeNull();
     });
 
     it('shows tags as gray "#" tags in the order the recording carries them, skipping deleted ones', async () => {
@@ -584,31 +722,40 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
     });
 
     describe('note', () => {
-      it('offers the note button, named after its recording, only on recordings that have a note', async () => {
+      it('shows a note icon only on recordings that have a note, named with the note itself', async () => {
         const { rows } = await open('/');
         const [withNote, withoutNote] = rows();
-        expect(withNote.querySelector('button[aria-label="Not: Ünal Bey 01"]')).not.toBeNull();
-        expect(withoutNote.querySelector('button[aria-label^="Not"]')).toBeNull();
+        const icon = withNote.querySelector<HTMLElement>('[data-note-icon]')!;
+        expect(icon.getAttribute('aria-label')).toBe('Not: Ünal Bey 01: Teklifi gönder');
+        expect(icon.getAttribute('role')).toBe('img');
+        expect(icon.getAttribute('tabindex')).toBe('0');
+        expect(withoutNote.querySelector('[data-note-icon]')).toBeNull();
       });
 
-      it('opens the whole note, line breaks kept, with a link to edit, and gives focus back on Escape', async () => {
-        const note = 'Teklifi gönder.\nİndirim: %10.';
+      it('shows the whole note in a tooltip on hover or keyboard focus, line breaks kept, however long', async () => {
+        const paragraph = 'Teklifi gönder, indirimi ve teslim tarihini yaz; Ünal Bey dönüş yapacak. '.repeat(5);
+        const note = [paragraph, paragraph, paragraph, paragraph, paragraph].join('\n\n').slice(0, 1500);
+        expect(note.length).toBe(1500);
         const { rows, settle } = await open('/', [summary('ready', { id: 'r1', name: 'Ünal Bey 01', note })]);
-        const button = rows()[0].querySelector<HTMLButtonElement>('button[aria-label="Not: Ünal Bey 01"]')!;
+        const icon = rows()[0].querySelector<HTMLElement>('[data-note-icon]')!;
 
-        button.click();
+        icon.dispatchEvent(new Event('focus'));
+        icon.dispatchEvent(new MouseEvent('mouseenter'));
+        await new Promise((resolve) => setTimeout(resolve, 250));
         await settle();
 
-        const popover = document.body.querySelector<HTMLElement>('.p-popover[role="dialog"]')!;
-        const text = popover.querySelector<HTMLElement>('[data-note]')!;
-        expect(text.textContent).toBe(note);
-        expect(text.classList).toContain('whitespace-pre-line');
-        const edit = Array.from(popover.querySelectorAll('a')).find((a) => a.textContent!.trim() === 'Düzenle')!;
-        expect(edit.getAttribute('href')).toBe('/t/r1');
-        await vi.waitFor(() => expect(document.activeElement).toBe(edit));
+        const tooltip = await vi.waitFor(() => document.body.querySelector<HTMLElement>('.p-tooltip[role="tooltip"]')!);
+        expect(tooltip.textContent).toBe(note);
+        expect(tooltip.className).toContain('[&_.p-tooltip-text]:whitespace-pre-line');
+        expect(tooltip.className).toContain('[&_.p-tooltip-text]:overflow-y-auto');
+        expect(tooltip.className).not.toContain('line-clamp');
+      });
 
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-        await vi.waitFor(() => expect(document.activeElement).toBe(button));
+      it('has no note popover any more', async () => {
+        const { el } = await open('/');
+        // The only popover is the shared color menu's.
+        expect(el.querySelectorAll('p-popover')).toHaveLength(1);
+        expect(el.querySelector('app-color-menu p-popover')).not.toBeNull();
       });
     });
 
