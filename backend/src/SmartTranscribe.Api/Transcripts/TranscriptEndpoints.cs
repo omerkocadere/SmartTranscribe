@@ -3,6 +3,7 @@ using System.Text;
 using SmartTranscribe.Api.Audio;
 using SmartTranscribe.Api.Export;
 using SmartTranscribe.Api.Jobs;
+using SmartTranscribe.Api.Organizer;
 
 namespace SmartTranscribe.Api.Transcripts;
 
@@ -19,8 +20,12 @@ public record TranscriptSummary
     public int PartsTotal { get; init; }
     public int PartsDone { get; init; }
     public required TranscriptionSettings Settings { get; init; }
+    public string? ColorId { get; init; }
+    public IReadOnlyList<string> TagIds { get; init; } = [];
+    public string Note { get; init; } = "";
 
-    public static TranscriptSummary From(TranscriptMeta m) => new()
+    /// <param name="visible">The recording's organization already filtered by the catalog (see <see cref="OrganizerStore.Visible"/>).</param>
+    public static TranscriptSummary From(TranscriptMeta m, RecordingOrganization visible) => new()
     {
         Id = m.Id,
         Name = m.Name,
@@ -33,6 +38,9 @@ public record TranscriptSummary
         PartsTotal = m.PartsTotal,
         PartsDone = m.PartsDone,
         Settings = m.Settings,
+        ColorId = visible.ColorId,
+        TagIds = visible.TagIds,
+        Note = visible.Note,
     };
 }
 
@@ -48,6 +56,8 @@ public sealed record DocumentUpdate(Dictionary<string, string>? Speakers, List<B
 
 public sealed record RetryRequest(RetryMode Mode);
 
+public sealed record OrganizationUpdate(string? ColorId, List<string>? TagIds, string? Note);
+
 public static class TranscriptEndpoints
 {
     private const int MaxPhrases = 500;
@@ -58,10 +68,10 @@ public static class TranscriptEndpoints
         var group = app.MapGroup("/api/transcripts");
 
         group.MapPost("/", UploadAsync).DisableAntiforgery();
-        group.MapGet("/", async (TranscriptStore store, CancellationToken ct) =>
-            Results.Ok((await store.ListAsync(ct)).Select(TranscriptSummary.From)));
+        group.MapGet("/", ListAsync);
         group.MapGet("/{id:guid}", GetAsync);
         group.MapPut("/{id:guid}/document", UpdateDocumentAsync);
+        group.MapPut("/{id:guid}/organization", UpdateOrganizationAsync);
         group.MapPost("/{id:guid}/retry", RetryAsync);
         group.MapDelete("/{id:guid}", DeleteAsync);
         group.MapGet("/{id:guid}/audio", GetAudioAsync);
@@ -123,14 +133,26 @@ public static class TranscriptEndpoints
         }
 
         queue.Enqueue(meta.Id);
-        return Results.Accepted($"/api/transcripts/{meta.Id}", TranscriptSummary.From(meta));
+        // A recording that was just uploaded cannot have been organized yet.
+        return Results.Accepted($"/api/transcripts/{meta.Id}", TranscriptSummary.From(meta, RecordingOrganization.Empty));
     }
 
-    private static async Task<IResult> GetAsync(Guid id, TranscriptStore store, CancellationToken ct)
+    private static async Task<IResult> ListAsync(TranscriptStore store, OrganizerStore organizer, CancellationToken ct)
+    {
+        // The catalog is read once for the whole list; each recording then costs one small organize.json read.
+        var catalog = await organizer.GetCatalogOrEmptyAsync(ct);
+        var summaries = new List<TranscriptSummary>();
+        foreach (var meta in await store.ListAsync(ct))
+            summaries.Add(TranscriptSummary.From(meta, OrganizerStore.Visible(await organizer.GetAsync(meta.Id, ct), catalog)));
+        return Results.Ok(summaries);
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, TranscriptStore store, OrganizerStore organizer, CancellationToken ct)
     {
         if (await store.GetMetaAsync(id, ct) is not { } meta) return NotFound();
         var document = meta.Status == JobStatus.Ready ? await store.GetDocumentAsync(id, ct) : null;
-        var summary = TranscriptSummary.From(meta);
+        var catalog = await organizer.GetCatalogOrEmptyAsync(ct);
+        var summary = TranscriptSummary.From(meta, OrganizerStore.Visible(await organizer.GetAsync(id, ct), catalog));
         return Results.Ok(new TranscriptDetail
         {
             Id = summary.Id,
@@ -144,6 +166,9 @@ public static class TranscriptEndpoints
             PartsTotal = summary.PartsTotal,
             PartsDone = summary.PartsDone,
             Settings = summary.Settings,
+            ColorId = summary.ColorId,
+            TagIds = summary.TagIds,
+            Note = summary.Note,
             Document = document,
             AudioUrl = meta.AudioFileName is null ? null : $"/api/transcripts/{id}/audio",
         });
@@ -176,7 +201,24 @@ public static class TranscriptEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> RetryAsync(Guid id, RetryRequest request, TranscriptStore store, TranscriptionQueue queue, CancellationToken ct)
+    /// <summary>
+    /// Replaces the recording's color, tags and note whatever its status: they live in organize.json, which neither the worker nor retry touches.
+    /// </summary>
+    private static async Task<IResult> UpdateOrganizationAsync(
+        Guid id, OrganizationUpdate update, TranscriptStore store, OrganizerStore organizer, CancellationToken ct)
+    {
+        if (await store.GetMetaAsync(id, ct) is null) return NotFound();
+
+        var tagIds = (update.TagIds ?? []).Distinct().ToList();
+        if (OrganizationRules.Check(await organizer.GetCatalogAsync(ct), update.ColorId, tagIds, update.Note) is { } error)
+            return Problem(StatusCodes.Status400BadRequest, error);
+
+        await organizer.UpdateAsync(id, _ => new RecordingOrganization(update.ColorId, tagIds, update.Note ?? ""), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> RetryAsync(
+        Guid id, RetryRequest request, TranscriptStore store, OrganizerStore organizer, TranscriptionQueue queue, CancellationToken ct)
     {
         if (await store.GetMetaAsync(id, ct) is not { } meta) return NotFound();
         if (IsProcessing(meta)) return Problem(StatusCodes.Status409Conflict, "Döküm şu an işleniyor.");
@@ -191,7 +233,8 @@ public static class TranscriptEndpoints
         meta = meta with { Settings = settings, Status = JobStatus.Queued, FailureKind = null, ErrorMessage = null };
         await store.SaveMetaAsync(meta, ct);
         queue.Enqueue(id);
-        return Results.Accepted($"/api/transcripts/{id}", TranscriptSummary.From(meta));
+        var catalog = await organizer.GetCatalogOrEmptyAsync(ct);
+        return Results.Accepted($"/api/transcripts/{id}", TranscriptSummary.From(meta, OrganizerStore.Visible(await organizer.GetAsync(id, ct), catalog)));
     }
 
     private static async Task<IResult> DeleteAsync(Guid id, TranscriptStore store, CancellationToken ct)

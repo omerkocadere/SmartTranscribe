@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using SmartTranscribe.Api.Storage;
 using SmartTranscribe.Api.Transcripts;
 
@@ -9,11 +11,12 @@ namespace SmartTranscribe.Api.Organizer;
 /// choices in its folder as organize.json. They stay out of meta.json because the transcription worker keeps
 /// saving its own copy of that file for minutes and would overwrite anything written there meanwhile.
 /// </summary>
-public sealed class OrganizerStore(string root, TranscriptStore transcripts)
+public sealed class OrganizerStore(string root, TranscriptStore transcripts, ILogger<OrganizerStore>? logger = null)
 {
     private const string CatalogFile = "organizer.json";
     private const string OrganizationFile = "organize.json";
 
+    private readonly ILogger log = logger ?? NullLogger<OrganizerStore>.Instance;
     private readonly SemaphoreSlim catalogGate = new(1, 1);
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> gates = new();
 
@@ -25,6 +28,23 @@ public sealed class OrganizerStore(string root, TranscriptStore transcripts)
     public async Task<OrganizerCatalog> GetCatalogAsync(CancellationToken ct) =>
         await JsonFiles.ReadAsync<OrganizerCatalog>(CatalogPath, ct)
         ?? await UpdateCatalogAsync(current => (current, current), ct);
+
+    /// <summary>
+    /// For screens that must keep working when organizer.json is damaged: an unreadable catalog counts as empty,
+    /// so no color or tag is shown until the file is repaired. The organizer endpoints use <see cref="GetCatalogAsync"/> and report the damage instead.
+    /// </summary>
+    public async Task<OrganizerCatalog> GetCatalogOrEmptyAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await GetCatalogAsync(ct);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            log.LogWarning("Ignoring unreadable {File}: {Reason}", CatalogPath, ex.Message);
+            return new OrganizerCatalog([], []);
+        }
+    }
 
     /// <summary>Read-modify-write under one lock; if <paramref name="change"/> throws, nothing is written.</summary>
     public async Task<T> UpdateCatalogAsync<T>(Func<OrganizerCatalog, (OrganizerCatalog Next, T Result)> change, CancellationToken ct)
@@ -44,8 +64,20 @@ public sealed class OrganizerStore(string root, TranscriptStore transcripts)
         }
     }
 
-    public async Task<RecordingOrganization> GetAsync(Guid id, CancellationToken ct) =>
-        await JsonFiles.ReadAsync<RecordingOrganization>(OrganizationPath(id), ct) ?? RecordingOrganization.Empty;
+    /// <summary>An organize.json that cannot be read counts as empty, so one damaged file never breaks the lists; the next save replaces it.</summary>
+    public async Task<RecordingOrganization> GetAsync(Guid id, CancellationToken ct)
+    {
+        var path = OrganizationPath(id);
+        try
+        {
+            return await JsonFiles.ReadAsync<RecordingOrganization>(path, ct) ?? RecordingOrganization.Empty;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            log.LogWarning("Ignoring unreadable {File}: {Reason}", path, ex.Message);
+            return RecordingOrganization.Empty;
+        }
+    }
 
     public async Task<RecordingOrganization> UpdateAsync(Guid id, Func<RecordingOrganization, RecordingOrganization> change, CancellationToken ct)
     {
@@ -71,7 +103,9 @@ public sealed class OrganizerStore(string root, TranscriptStore transcripts)
         return org with
         {
             ColorId = org.ColorId is { } colorId && colorIds.Contains(colorId) ? colorId : null,
-            TagIds = org.TagIds.Where(tagIds.Contains).ToList(),
+            // A file that is valid JSON but lacks a member deserializes it as null, whatever the record's types say.
+            TagIds = (org.TagIds ?? []).Where(tagIds.Contains).ToList(),
+            Note = org.Note ?? "",
         };
     }
 

@@ -31,7 +31,8 @@ builder.Services.AddSingleton(sp => new TranscriptStore(
     sp.GetRequiredService<ILogger<TranscriptStore>>()));
 builder.Services.AddSingleton(sp => new OrganizerStore(
     sp.GetRequiredService<IOptions<StorageOptions>>().Value.ResolveRoot(sp.GetRequiredService<IHostEnvironment>()),
-    sp.GetRequiredService<TranscriptStore>()));
+    sp.GetRequiredService<TranscriptStore>(),
+    sp.GetRequiredService<ILogger<OrganizerStore>>()));
 builder.Services.AddSingleton<IAudioTools, AudioTools>();
 builder.Services.AddHttpClient<AzureTranscriptionClient>((sp, http) =>
     http.Timeout = TimeSpan.FromMinutes(sp.GetRequiredService<IOptions<AzureSpeechOptions>>().Value.TimeoutMinutes));
