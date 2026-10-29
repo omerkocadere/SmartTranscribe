@@ -337,6 +337,27 @@ Kullanıcı kuralı (`frontend/CLAUDE.md` → "UI Components: PrimeNG first"): P
 - [ ] **Step 3:** `cd frontend && npx ng test --watch=false` ve `npx ng build` → PASS; `grep` ile kalan yerel kontrol yok (gerekçeli istisnalar hariç).
 - [ ] **Step 4: Commit** — `refactor(frontend): use PrimeNG components for every control`
 
+### Task 13: Detay sayfası düzeni — düzenleme kartı sağa, uyarı animasyonsuz, tekrar deneme seçenekleri açıklamalı
+
+Kullanıcı geri bildirimi (2026-10-29, ekran görüntüsüyle): sayfanın renk/etiket/not bölümüyle başlaması iyi değil; bölüm daha sade olmalı ve sağda küçük bir alana taşınmalı. `p-message` uyarısı animasyonla gelip içeriği aşağı itiyor, anında görünmeli. "30 dakikalık parçalarla tekrar dene" ne yapıyor anlaşılmıyor. Bu görev spec §5.4'teki "başlık altında" yerleşimini değiştirir.
+
+**Files:**
+- Modify: `frontend/src/app/features/transcript/organize-panel.ts` → sade, dar bir kart: başlık "Düzenleme" (küçük), Renk ve Etiketler küçük boyutlu (`size="small"`) PrimeNG kontrolleri alt alta; not boşken yalnız `+ Not ekle` (`p-button` text, small) görünür, tıklanınca `pTextarea autoResize` (2 satırdan başlar) açılır ve odaklanır; not doluysa alan açık gelir. Kaydetme durumu küçük metin. `Renkleri ve etiketleri yönet` küçük bağlantı en altta.
+- Modify: `frontend/src/app/features/transcript/transcript.page.ts` →
+  - Kart, hazır dökümde sağ sütunda (`aside`) "Konuşmacılar" panelinin ÜSTÜNDE durur; başlık altındaki geniş bölüm kaldırılır. Dar ekranda (sütun yoksa) aside zaten metnin altına iner.
+  - Döküm hazır değilken (kuyruk/işleniyor/başarısız; aside yok) kart durum panelinin altında, en fazla `max-w-sm` genişlikte durur (her durumda görünür kalır).
+  - Uyarı `p-message`'ları animasyonsuz: `[motionOptions]` ile giriş/çıkış animasyonu kapatılır (PrimeNG MCP ile API'yi doğrula); içerik itilmez.
+  - "30 dakikalık parçalarla tekrar dene" yalnız kayıt süresi 30 dakikadan uzunsa (`durationSeconds > 1800`) gösterilir. Her tekrar deneme seçeneğinin altında tek satır açıklama (küçük, soluk):
+    - 30 dk: `"Kaydı 30 dakikalık parçalara bölüp kişi ayrımıyla yeniden döker. Uzun kayıtlarda kişi ayrımı başarısız olduğunda işe yarar."`
+    - Kişi ayrımı olmadan: `"Kişileri ayırmadan yeniden döker; metin tek konuşmacı olarak gelir."`
+  - Aynı kural `status-panel.ts`'teki başarısız durum düğmeleri için de geçerli (30 dk seçeneği yalnız uzun kayıtlarda; açıklamalar aynı).
+- Test: ilgili spec'ler — kart aside içinde ve Konuşmacılar'dan önce; işleniyorken kart durum panelinin altında; boş notta yalnız `+ Not ekle`, tıklanınca alan açılıp odaklanır; 30 dk düğmesi 1800 sn ve altı kayıtta yok, üstünde var; açıklama metinleri birebir; `p-message` animasyon girişi kapalı.
+
+- [ ] **Step 1:** Spec'leri yaz/güncelle → kırmızı.
+- [ ] **Step 2:** Uygula (yalnız PrimeNG bileşenleri; MCP ile doğrula).
+- [ ] **Step 3:** `cd frontend && npx ng test --watch=false` ve `npx ng build` → PASS.
+- [ ] **Step 4: Commit** — `feat(frontend): compact organize card in the side column; instant warnings; explained retry options`
+
 ### Task 12: Uçtan uca doğrulama
 
 **Files:** yok (yalnızca doğrulama; bulunan hata kendi görevine geri döner).
