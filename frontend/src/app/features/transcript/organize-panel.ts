@@ -77,6 +77,7 @@ interface ColorOption {
             optionValue="id"
             display="chip"
             [filter]="true"
+            [showToggleAll]="false"
             filterLocale="tr-TR"
             placeholder="Etiket seç"
             [ngModel]="draft.value().tagIds"
