@@ -394,6 +394,18 @@ Kullanıcı kararı (2026-10-30): listeden detaya girip dönünce liste baştan 
 6. Önbellek ve bildirim yok. Satır başına popover/renk menüsü yok (tabloya tek paylaşılan örnek) — Task 14'te yapılıyor.
 7. Spec'ler: satır tıklaması çekmeceyi açar ve `kayit` yazılır; geri tuşu kapatır; yenileme ile geri gelir; çekmecede not düzenleyince satırın not simgesi güncellenir ve ek liste isteği yapılmaz; `Yenile` yeniden çeker ve `loading` gösterir; `Esc` çekmeceyi kapatır, seçime dokunmaz; bilinmeyen `kayit` → uyarı; `Dökümü aç` gider ve geri adresinde `kayit` yok; tarayıcıda ekran görüntüleri (çekmece açık, yenile düğmesi, satır hover).
 
+### Task 16: Yükleme durumları (iskelet satırlar, ilerleme çubuğu)
+
+Kullanıcı geri bildirimi (2026-10-30): "hiçbir ekranda loading animation yok; tablo yüklenirken yok, sayfa yüklenirken yok; çok kötü UX". Yalnız PrimeNG (MCP ile doğrula: `table` loading/skeleton, `skeleton`, `progressbar`):
+1. Kayıt tablosu (ana sayfa + /kayitlar): veri yokken ilk yükleme → `p-table`'ın belgelenmiş yükleme mekanizmasıyla (`[loading]` + yükleme gövdesi şablonu, sütun genişliklerine uygun `p-skeleton`, ~8 satır) iskelet satırlar; "Yükleniyor…" metni yok, boş tablo yok. `Yenile` düğmesi çalışırken `[loading]`; tablo `aria-busy="true"`. İşlem sırasındaki 2 sn'lik yoklamalar sessiz (iskelet/örtü yok). Hata durumu: mevcut mesaj + `Tekrar dene` p-button.
+2. Detay sayfası ve çekmecedeki kayıt görünümü (`TranscriptView`): detay gelene kadar sayfa şeklinde iskelet (başlık + meta satırı, sağ sütunda düzenleme kartı, birkaç döküm bloğu, ses çubuğu); "Döküm bulunamadı" yalnız başarısız yüklemeden sonra.
+3. Sayfa geçişleri: uygulama kabuğunda ince üst `p-progressbar` (`mode="indeterminate"`, `aria-label="Sayfa yükleniyor"`), router `NavigationStart → End/Cancel/Error` arasında görünür (tembel yüklenen parça dahil); ~150 ms'den kısa geçişlerde hiç görünmez.
+4. Çekmece: kayıt henüz hazır değilken (doğrudan adres, liste yükleniyor) gövdede iskelet satırlar.
+5. Yönetim penceresi: kullanım sayıları liste isteği dönene kadar `p-skeleton`.
+6. İstek çalıştıran düğmeler meşgulken `[loading]`: toplu işlem çubuğu (renk/etiket/sil), tekli silme.
+7. Erişilebilirlik: tablo için görünmez `aria-live="polite"` durum ("Yükleniyor…" / "Liste yüklendi"); iskeletler `aria-hidden`; `prefers-reduced-motion` açıksa iskelet animasyonu yok (`animation="none"`).
+8. Spec'ler: veri gelmeden iskelet satırlar var, veri gelince kalkar; Yenile düğmesi yükleniyor durumu; detay sayfası iskelet → içerik; ilerleme çubuğu bekleyen geçişte 150 ms sonra görünür (sahte zamanlayıcı), hızlı geçişte görünmez; azaltılmış hareket. Tarayıcıda Playwright ile `/api/transcripts` ~1,5 sn geciktirilerek `table-loading.png` ve `detail-loading.png` ekran görüntüleri.
+
 ### Task 12: Uçtan uca doğrulama
 
 **Files:** yok (yalnızca doğrulama; bulunan hata kendi görevine geri döner).
