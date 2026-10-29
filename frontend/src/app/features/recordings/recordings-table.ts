@@ -1,6 +1,6 @@
 import { formatDate, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, DestroyRef, effect, inject, Injector, input, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, inject, Injector, input, linkedSignal, LOCALE_ID, ResourceStatus, signal, untracked, viewChild } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -20,10 +20,12 @@ import { OrganizationEvents } from '@core/organizer/organization-events';
 import { TONES } from '@core/organizer/tones';
 import { UndoService } from '@core/organizer/undo';
 import { rememberFocus } from '@core/ui/focus-return';
+import { ReducedMotion } from '@core/ui/reduced-motion';
 import { ConfirmationService, MessageService, SortMeta } from 'primeng/api';
 import { Button } from 'primeng/button';
 import { Checkbox } from 'primeng/checkbox';
 import { Listbox } from 'primeng/listbox';
+import { Skeleton } from 'primeng/skeleton';
 import { Table, TableModule, TablePageEvent } from 'primeng/table';
 import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
@@ -46,6 +48,17 @@ const ERROR_RETRY_MS = 5000;
 const PAGE_SIZES: readonly number[] = [25, 50];
 /** The URL key of the recording open in the drawer. */
 const DRAWER_KEY = 'kayit';
+/** The skeleton rows of the first load: how wide the name and the tags are varies, so they read as rows of different recordings. */
+const SKELETON_ROWS = [
+  { name: '15rem', tags: '4rem' },
+  { name: '10rem', tags: '6rem' },
+  { name: '13rem', tags: '3rem' },
+  { name: '16rem', tags: '5rem' },
+  { name: '9rem', tags: '4rem' },
+  { name: '14rem', tags: '6rem' },
+  { name: '11rem', tags: '3rem' },
+  { name: '15rem', tags: '5rem' },
+];
 /** Controls inside a row that do their own thing: a click on them does not open the recording. */
 const ROW_CONTROLS = 'a, button, input, label, p-checkbox, p-button, [role="button"], [role="checkbox"]';
 
@@ -86,7 +99,7 @@ interface Row {
  */
 @Component({
   selector: 'app-recordings-table',
-  imports: [FormsModule, TableModule, Button, Checkbox, Listbox, Tag, Tooltip, SearchField, ColorMenu, BulkBar, ManageDialog, RecordingDrawer],
+  imports: [FormsModule, TableModule, Button, Checkbox, Listbox, Skeleton, Tag, Tooltip, SearchField, ColorMenu, BulkBar, ManageDialog, RecordingDrawer],
   host: {
     class: 'block',
     // Room under the last row for the bulk bar, which is stuck to the bottom of the screen.
@@ -94,21 +107,16 @@ interface Row {
     '(document:keydown.escape)': 'onEscape($event)',
   },
   template: `
-    @if (list.isLoading() && !list.hasValue()) {
-      <p class="text-sm text-surface-400">Yükleniyor…</p>
-    } @else if (list.error()) {
-      <p class="text-sm text-red-300">Liste alınamadı. Uygulama çalışıyor mu?</p>
-    } @else if (!items().length) {
-      <p class="rounded-2xl border border-surface-800 px-6 py-10 text-center text-surface-400">{{ emptyText() }}</p>
-    } @else {
+    @if (initialLoading() || items().length) {
       <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <app-search-field [query]="query()" (queryChange)="setQuery($event)" />
-        @if (filtered()) {
+        @if (filtered() && !initialLoading()) {
           <span class="font-mono text-sm text-surface-400" aria-live="polite">{{ items().length }} kayıttan {{ shown().length }} tanesi gösteriliyor</span>
           @if (shown().length) {
             <p-button label="Filtreleri temizle" size="small" [link]="true" (onClick)="clearFilters()" />
           }
         }
+        <!-- Busy while the first load or a "Yenile" is on its way (the button is off then, so a second press cannot restart it); the quiet polls do not show. -->
         <p-button
           class="ml-auto"
           label="Yenile"
@@ -116,18 +124,21 @@ interface Row {
           severity="secondary"
           size="small"
           [text]="true"
-          [loading]="refreshing()"
+          [loading]="busy()"
           (onClick)="refresh()"
         />
         <p-button label="Renkleri ve etiketleri yönet" severity="secondary" size="small" [link]="true" [pt]="dialogButtonPt" (onClick)="openManage()" />
       </div>
 
+      <!-- [loading] with a loadingbody: until the list first arrives the body is skeleton rows (PrimeNG's mask and spinner are off, they would cover them). -->
       <p-table
         [value]="rows()"
         dataKey="item.id"
         [rowTrackBy]="trackRow"
         [lazy]="true"
-        [paginator]="true"
+        [loading]="initialLoading()"
+        [showLoader]="false"
+        [paginator]="!initialLoading()"
         [rows]="page().rows"
         [first]="first()"
         [totalRecords]="shown().length"
@@ -373,8 +384,39 @@ interface Row {
             </td>
           </tr>
         </ng-template>
+
+        <!-- Shaped like a row (same columns, same 2.25 rem height) so the table does not jump when the data comes. Hidden from assistive
+             technology: the status below says the list is loading. -->
+        <ng-template #loadingbody>
+          @for (row of skeletonRows; track row) {
+            <tr data-skeleton-row aria-hidden="true" class="h-9">
+              <td><p-skeleton width="1.25rem" height="1.25rem" borderRadius="0.25rem" [animation]="animation()" /></td>
+              <td><p-skeleton width="5rem" height="1rem" [animation]="animation()" /></td>
+              <td class="max-w-72"><p-skeleton [width]="row.name" height="1rem" [animation]="animation()" /></td>
+              <td><p-skeleton [width]="row.tags" height="1.25rem" borderRadius="1rem" [animation]="animation()" /></td>
+              <td><p-skeleton width="8rem" height="1rem" [animation]="animation()" /></td>
+              @if (!compact()) {
+                <td><p-skeleton width="3rem" height="1rem" [animation]="animation()" /></td>
+              }
+              <td><p-skeleton width="1.25rem" height="1.25rem" [animation]="animation()" /></td>
+              <td><p-skeleton width="5rem" height="1.5rem" borderRadius="1rem" [animation]="animation()" /></td>
+              <td class="text-right"><p-skeleton class="ml-auto" width="4rem" height="1.5rem" [animation]="animation()" /></td>
+            </tr>
+          }
+        </ng-template>
       </p-table>
+    } @else if (!list.hasValue()) {
+      <!-- The load failed: the words, and a way to try again (it also tries on its own every few seconds). -->
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2" data-load-error>
+        <p class="text-sm text-red-300" role="alert">Liste alınamadı. Uygulama çalışıyor mu?</p>
+        <p-button label="Tekrar dene" icon="pi pi-refresh" severity="secondary" size="small" [outlined]="true" [loading]="list.isLoading()" (onClick)="list.reload()" />
+      </div>
+    } @else {
+      <p class="rounded-2xl border border-surface-800 px-6 py-10 text-center text-surface-400">{{ emptyText() }}</p>
     }
+
+    <!-- Always in the page, so a change of what it says is announced: the list is loading, the list is here. -->
+    <span class="sr-only" aria-live="polite" data-load-status>{{ loadStatus() }}</span>
 
     <!-- Always in the page, so a change of the count is announced. -->
     <p class="sr-only" role="status">{{ selectedItems().length ? selectedItems().length + ' kayıt seçili' : '' }}</p>
@@ -423,6 +465,15 @@ export class RecordingsTable {
   private readonly locale = inject(LOCALE_ID);
   protected readonly list = rxResource({ stream: () => this.api.list() });
   protected readonly items = computed<TranscriptSummary[]>(() => (this.list.hasValue() ? this.list.value() : []));
+  /** A load failed and none has succeeded since: the error stays on screen while "Tekrar dene" or the automatic retry is on its way. */
+  private readonly loadFailed = linkedSignal<ResourceStatus, boolean>({
+    source: this.list.status,
+    computation: (status, previous) => (status === 'error' ? true : status === 'resolved' || status === 'local' ? false : (previous?.value ?? false)),
+  });
+  /** The first load is on its way: no list to show yet, and no failure to show instead. */
+  protected readonly initialLoading = computed(() => !this.list.hasValue() && !this.loadFailed());
+  protected readonly skeletonRows = SKELETON_ROWS;
+  protected readonly animation = inject(ReducedMotion).skeletonAnimation;
 
   protected readonly query = computed(() => parseQuery(this.params()));
   /** PrimeNG wants a mutable array. */
@@ -489,8 +540,11 @@ export class RecordingsTable {
   });
   /** The drawer was opened from this list, so its URL is a history entry of its own and closing it is going back. */
   private drawerPushed = false;
-  /** "Yenile" was pressed and its request is on its way. */
+  /** "Yenile" was pressed and its request is on its way. The quiet polls and the reloads after a change do not set it. */
   protected readonly refreshing = signal(false);
+  /** The table is being filled: the first load or "Yenile". Assistive technology hears it as busy and as a status. */
+  protected readonly busy = computed(() => this.initialLoading() || this.refreshing());
+  protected readonly loadStatus = computed(() => (this.busy() ? 'Yükleniyor…' : this.list.hasValue() ? 'Liste yüklendi' : ''));
   /**
    * The whole note, line breaks kept, long words wrapped. One taller than the screen scrolls inside the tooltip, which stays
    * open while the pointer is on it ([autoHide]=false). Font, width and colors: the theme's tooltip tokens.
@@ -511,7 +565,7 @@ export class RecordingsTable {
 
   protected readonly columnCount = computed(() => (this.compact() ? 8 : 9));
   protected readonly tablePt = computed(() => ({
-    table: { 'aria-labelledby': this.labelledBy() ?? null },
+    table: { 'aria-labelledby': this.labelledBy() ?? null, 'aria-busy': this.busy() ? 'true' : null },
     // The header is as large as the rows: 0.875rem.
     thead: { class: 'text-sm' },
   }));

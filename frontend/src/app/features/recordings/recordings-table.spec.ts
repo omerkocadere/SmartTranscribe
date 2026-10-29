@@ -69,6 +69,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     TestBed.inject(UndoService).dismiss();
     http.verify();
     document.body.querySelectorAll('.p-popover, .p-datatable-filter-overlay, .p-select-overlay').forEach((e) => e.remove());
@@ -164,6 +165,176 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
     await fixture.whenStable();
     const status = (fixture.nativeElement as HTMLElement).querySelector('tbody p-tag:not([data-tag])')!;
     expect(status.textContent).toContain('Yazıya dökülüyor 1/3');
+  });
+
+  describe('loading', () => {
+    const LIST = [summary('ready', { id: '1', name: 'Ünal Bey 01' }), summary('ready', { id: '2', name: 'Toplantı' })];
+    const skeletonRows = (el: HTMLElement) => el.querySelectorAll('tbody tr[data-skeleton-row]');
+    const status = (el: HTMLElement) => el.querySelector('[data-load-status]')!.textContent!.trim();
+    const tableBusy = (el: HTMLElement) => el.querySelector('table')!.getAttribute('aria-busy');
+    const refreshButton = (el: HTMLElement) => Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Yenile')!;
+    /** The table, asked for its list and its catalog, neither answered yet. */
+    function start(compact = false) {
+      const fixture = TestBed.createComponent(RecordingsTable);
+      if (compact) fixture.componentRef.setInput('compact', true);
+      flushCatalog();
+      fixture.detectChanges();
+      const request = http.expectOne('/api/transcripts');
+      fixture.detectChanges();
+      return { fixture, el: fixture.nativeElement as HTMLElement, request };
+    }
+
+    it('shows skeleton rows in the table until the list arrives, and drops them when it does', async () => {
+      const { fixture, el, request } = start();
+
+      expect(skeletonRows(el).length).toBe(8);
+      expect(el.querySelectorAll('tbody tr[data-skeleton-row] p-skeleton').length).toBeGreaterThan(8);
+      // The table and its header are there already; there is no word and no empty table message.
+      expect(el.querySelector('p-table thead')).not.toBeNull();
+      expect(el.querySelector('tbody tr[data-id]')).toBeNull();
+      expect(el.querySelector('.p-datatable-empty-message')).toBeNull();
+      expect(el.querySelector('.p-paginator')).toBeNull();
+      expect(Array.from(el.querySelectorAll('p, span')).filter((e) => !e.classList.contains('sr-only') && e.textContent!.includes('Yükleniyor'))).toEqual([]);
+
+      request.flush(LIST);
+      await fixture.whenStable();
+
+      expect(skeletonRows(el).length).toBe(0);
+      expect(el.querySelectorAll('tbody tr[data-id]').length).toBe(2);
+      expect(el.querySelector('.p-paginator')).not.toBeNull();
+    });
+
+    for (const compact of [false, true]) {
+      it(`has a skeleton cell for every column of the ${compact ? 'home page' : 'recordings page'} table`, () => {
+        const { el, request } = start(compact);
+        const columns = el.querySelectorAll('thead th').length;
+        expect(columns).toBe(compact ? 8 : 9);
+        for (const row of Array.from(skeletonRows(el))) expect(row.children.length).toBe(columns);
+        request.flush([]);
+      });
+    }
+
+    it('hides the skeleton from assistive technology and says that the table is busy, then that the list is here', async () => {
+      const { fixture, el, request } = start();
+
+      expect(Array.from(skeletonRows(el)).every((row) => row.getAttribute('aria-hidden') === 'true')).toBe(true);
+      expect(el.querySelector('p-skeleton')!.getAttribute('aria-hidden')).toBe('true');
+      expect(tableBusy(el)).toBe('true');
+      const live = el.querySelector('[data-load-status]')!;
+      expect(live.getAttribute('aria-live')).toBe('polite');
+      expect(live.classList).toContain('sr-only');
+      expect(status(el)).toBe('Yükleniyor…');
+
+      request.flush(LIST);
+      await fixture.whenStable();
+
+      expect(tableBusy(el)).toBeNull();
+      expect(status(el)).toBe('Liste yüklendi');
+    });
+
+    it('shimmers the skeleton', async () => {
+      const { fixture, el, request } = start();
+      expect(el.querySelector('p-skeleton')!.classList).not.toContain('p-skeleton-animation-none');
+      request.flush([]);
+      await fixture.whenStable();
+    });
+
+    it('does not shimmer the skeleton when the system asks for less motion', async () => {
+      vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {} }));
+      const { fixture, el, request } = start();
+      expect(el.querySelector('p-skeleton')!.classList).toContain('p-skeleton-animation-none');
+      request.flush([]);
+      await fixture.whenStable();
+    });
+
+    it('shows "Yenile" as busy, and the table as busy, while it fetches the list again; the old rows stay', async () => {
+      const { fixture, el, request } = start();
+      request.flush(LIST);
+      await fixture.whenStable();
+      expect(refreshButton(el).querySelector('.p-button-loading-icon')).toBeNull();
+
+      refreshButton(el).click();
+      fixture.detectChanges();
+      expect(refreshButton(el).querySelector('.p-button-loading-icon')).not.toBeNull();
+      expect(refreshButton(el).disabled).toBe(true);
+      expect(tableBusy(el)).toBe('true');
+      expect(status(el)).toBe('Yükleniyor…');
+      expect(skeletonRows(el).length).toBe(0);
+      expect(el.querySelectorAll('tbody tr[data-id]').length).toBe(2);
+
+      (await vi.waitFor(() => http.expectOne('/api/transcripts'))).flush(LIST);
+      await fixture.whenStable();
+      expect(refreshButton(el).querySelector('.p-button-loading-icon')).toBeNull();
+      expect(tableBusy(el)).toBeNull();
+      expect(status(el)).toBe('Liste yüklendi');
+    });
+
+    it('polls quietly: no skeleton, no busy button, no busy table and no new announcement', async () => {
+      vi.useFakeTimers();
+      const { fixture, el, request } = start();
+      request.flush([summary('transcribing', { id: '1', name: 'Ünal Bey 01' })]);
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      expect(status(el)).toBe('Liste yüklendi');
+
+      await vi.advanceTimersByTimeAsync(2000);
+      fixture.detectChanges();
+      const poll = http.expectOne('/api/transcripts');
+      fixture.detectChanges();
+
+      expect(skeletonRows(el).length).toBe(0);
+      expect(refreshButton(el).querySelector('.p-button-loading-icon')).toBeNull();
+      expect(tableBusy(el)).toBeNull();
+      expect(status(el)).toBe('Liste yüklendi');
+      expect(el.querySelectorAll('tbody tr[data-id]').length).toBe(1);
+      poll.flush([summary('ready', { id: '1', name: 'Ünal Bey 01' })]);
+    });
+
+    it('says so, with "Tekrar dene", when the list cannot be fetched, and keeps saying so while it tries again', async () => {
+      vi.useFakeTimers();
+      const { fixture, el, request } = start();
+      request.flush(null, { status: 500, statusText: 'Server Error' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(el.querySelector('[role="alert"]')!.textContent).toContain('Liste alınamadı');
+      expect(skeletonRows(el).length).toBe(0);
+      expect(el.querySelector('p-table')).toBeNull();
+      const retry = () => Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Tekrar dene')!;
+      expect(retry()).toBeDefined();
+
+      // The automatic retry: the words stay, the skeleton does not come back.
+      await vi.advanceTimersByTimeAsync(5000);
+      fixture.detectChanges();
+      const again = http.expectOne('/api/transcripts');
+      fixture.detectChanges();
+      expect(el.querySelector('[role="alert"]')).not.toBeNull();
+      expect(skeletonRows(el).length).toBe(0);
+      expect(retry().querySelector('.p-button-loading-icon')).not.toBeNull();
+      again.flush(null, { status: 500, statusText: 'Server Error' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      expect(retry().querySelector('.p-button-loading-icon')).toBeNull();
+
+      // The button asks at once.
+      retry().click();
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      http.expectOne('/api/transcripts').flush(LIST);
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(el.querySelectorAll('tbody tr[data-id]').length).toBe(2);
+      expect(status(el)).toBe('Liste yüklendi');
+    });
+
+    it('shows the empty text, not skeleton rows, once an empty list has arrived', async () => {
+      const { fixture, el, request } = start();
+      request.flush([]);
+      await fixture.whenStable();
+      expect(skeletonRows(el).length).toBe(0);
+      expect(el.textContent).toContain('Henüz döküm yok');
+    });
   });
 
   describe('organizing', () => {
