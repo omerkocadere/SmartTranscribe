@@ -35,9 +35,12 @@ const query = (overrides: Partial<ListQuery>): ListQuery => ({ ...EMPTY_QUERY, .
 const ids = (items: TranscriptSummary[]) => items.map((i) => i.id);
 const run = (overrides: Partial<ListQuery>, items = RECORDS) => ids(applyQuery(items, query(overrides), CATALOG));
 
+/** RECORDS is already newest first, so ordering tests feed it in an order that matches no expected result (4 sits before the newer 1). */
+const SCRAMBLED = ['3', '5', '4', '1', '2'].map((id) => RECORDS.find((r) => r.id === id)!);
+
 describe('applyQuery', () => {
   it('returns everything, newest first, for the empty query', () => {
-    expect(run({})).toEqual(['1', '2', '3', '4', '5']);
+    expect(run({}, SCRAMBLED)).toEqual(['1', '2', '3', '4', '5']);
   });
 
   it('does not modify the input array', () => {
@@ -138,16 +141,22 @@ describe('applyQuery', () => {
   });
 
   describe('sorting', () => {
+    it('sorts newest first', () => {
+      expect(run({ sort: 'yeni' }, SCRAMBLED)).toEqual(['1', '2', '3', '4', '5']);
+    });
+
     it('sorts oldest first', () => {
-      expect(run({ sort: 'eski' })).toEqual(['5', '4', '3', '2', '1']);
+      expect(run({ sort: 'eski' }, SCRAMBLED)).toEqual(['5', '4', '3', '2', '1']);
     });
 
     it('sorts by catalog color order, colorless last, newest first within a color', () => {
-      expect(run({ sort: 'renk' })).toEqual(['1', '4', '2', '3', '5']);
+      // The two Önemli recordings (4 older than 1) come in oldest first, so only the tie-break puts 1 ahead of 4.
+      expect(run({ sort: 'renk' }, SCRAMBLED)).toEqual(['1', '4', '2', '3', '5']);
     });
 
-    it('puts a recording whose color left the catalog with the colorless ones', () => {
-      const items = [rec(1, { colorId: 'gone' }), rec(2, { colorId: 'yapildi' }), rec(3, { colorId: null })];
+    it('puts a recording whose color left the catalog with the colorless ones, newest first', () => {
+      // 1 (orphaned color) is newer than 3 (no color) but comes after it in the input.
+      const items = [rec(3, { colorId: null }), rec(2, { colorId: 'yapildi' }), rec(1, { colorId: 'gone' })];
       expect(run({ sort: 'renk' }, items)).toEqual(['2', '1', '3']);
     });
 
