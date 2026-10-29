@@ -52,16 +52,17 @@ const NO_MOTION = 'animate-none!';
       <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div class="min-w-0">
           <h1 class="truncate font-display text-4xl text-surface-0 md:text-5xl">{{ d.name }}</h1>
-          <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm text-surface-500">
+          <!-- Each fact is a unit of its own, so a narrow screen breaks the line between facts, never inside one; a gap, not a dot, parts them. -->
+          <p class="mt-2 flex flex-wrap gap-x-5 gap-y-1 font-mono text-sm text-surface-400">
             <span>{{ d.createdAt | date: 'dd.MM.yyyy HH:mm' }}</span>
             @if (d.durationSeconds !== null) {
-              <span>· {{ clock(d.durationSeconds * 1000) }}</span>
+              <span>{{ clock(d.durationSeconds * 1000) }}</span>
             }
             @if (d.estimatedCostUsd !== null) {
-              <span>· tahmini ~\${{ d.estimatedCostUsd.toFixed(4) }}</span>
+              <span>tahmini ~\${{ d.estimatedCostUsd.toFixed(4) }}</span>
             }
-            <span>· kişi ayrımı {{ d.settings.diarization ? 'açık' : 'kapalı' }}</span>
-            <span>· {{ d.settings.style === 'clean' ? 'temiz metin' : 'birebir metin' }}</span>
+            <span>kişi ayrımı {{ d.settings.diarization ? 'açık' : 'kapalı' }}</span>
+            <span>{{ d.settings.style === 'clean' ? 'temiz metin' : 'birebir metin' }}</span>
           </p>
         </div>
 
@@ -76,7 +77,7 @@ const NO_MOTION = 'animate-none!';
             }
           </span>
           <nav aria-label="Dışa aktar" class="flex items-center gap-1 rounded-xl border border-surface-800 bg-surface-900/60 p-1">
-            <span class="px-2 text-sm text-surface-500">İndir</span>
+            <span class="px-2 text-sm text-surface-400">İndir</span>
             @for (f of formats; track f.value) {
               <a
                 class="rounded-lg px-3 py-1.5 text-sm font-medium text-surface-200 no-underline hover:bg-surface-800 hover:text-primary"
@@ -149,7 +150,7 @@ const NO_MOTION = 'animate-none!';
             <aside class="flex flex-col gap-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-var(--view-chrome,7rem))] lg:-mx-1 lg:self-start lg:overflow-y-auto lg:px-1">
               <app-organize-panel />
               <app-speaker-panel />
-              <p class="px-1 text-sm text-surface-500">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
+              <p class="px-1 text-sm text-surface-400">Metne tıklayarak düzelt; değişiklikler otomatik kaydedilir.</p>
             </aside>
           </div>
         } @else {

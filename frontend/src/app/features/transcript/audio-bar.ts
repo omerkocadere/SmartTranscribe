@@ -33,7 +33,7 @@ const SPACE_OWNERS = [
     '(window:keydown)': 'onKey($event)',
   },
   template: `
-    <div class="flex items-center gap-3 rounded-2xl border border-surface-800 bg-surface-900/90 px-3 py-2 shadow-xl shadow-black/40 backdrop-blur">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-surface-800 bg-surface-900/90 px-3 py-2 shadow-xl shadow-black/40 backdrop-blur">
       <audio
         #audio
         [src]="src()"
@@ -54,8 +54,9 @@ const SPACE_OWNERS = [
       <p-button icon="pi pi-forward" [text]="true" [rounded]="true" severity="secondary" ariaLabel="5 saniye ileri" (onClick)="skip(5)" />
 
       <span class="w-20 shrink-0 text-right font-mono text-sm text-surface-300">{{ clock(currentMs()) }}</span>
-      <p-slider class="min-w-0 flex-1" [min]="0" [max]="durationMs()" [step]="100" [ngModel]="currentMs()" ariaLabel="Kayıt konumu" (onChange)="seek($event.value ?? 0, false)" />
-      <span class="w-20 shrink-0 font-mono text-sm text-surface-500">{{ clock(durationMs()) }}</span>
+      <!-- On a phone the slider takes a line of its own below the buttons. -->
+      <p-slider class="min-w-40 flex-1 basis-40" [min]="0" [max]="durationMs()" [step]="100" [ngModel]="currentMs()" ariaLabel="Kayıt konumu" (onChange)="seek($event.value ?? 0, false)" />
+      <span class="w-20 shrink-0 font-mono text-sm text-surface-400">{{ clock(durationMs()) }}</span>
 
       <p-button
         class="shrink-0"

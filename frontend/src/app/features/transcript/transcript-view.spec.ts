@@ -123,6 +123,14 @@ describe('TranscriptView', () => {
     expect(http.expectOne(PUT).request.body.note).toBe('dışa aktarmadan önce');
   });
 
+  it('gives each fact of the recording its own item, with no leading dot, so a narrow line breaks between facts', async () => {
+    const { el } = await open(detail({ durationSeconds: 334.4, estimatedCostUsd: 0.0093 }));
+
+    const facts = [...el.querySelectorAll('header h1 + p > span')].map((s) => s.textContent!.trim());
+    expect(facts).toEqual(['22.10.2026 11:06', '00:05:34', 'tahmini ~$0.0093', 'kişi ayrımı açık', 'temiz metin']);
+    facts.forEach((f) => expect(f.startsWith('·')).toBe(false));
+  });
+
   describe('where the organize card sits', () => {
     const cards = (el: HTMLElement) => el.querySelectorAll('app-organize-panel');
     const follows = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);

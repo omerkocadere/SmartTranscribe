@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterEveryRender, afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { trFold } from '@core/format/tr-fold';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
@@ -84,6 +84,7 @@ interface ColorOption {
             [showToggleAll]="false"
             filterLocale="tr-TR"
             placeholder="Etiket seç"
+            [pt]="chipPt"
             [ngModel]="draft.value().tagIds"
             (ngModelChange)="changeTags($event)"
             (onFilter)="typedTag.set($event.filter ?? '')"
@@ -169,12 +170,15 @@ export class OrganizePanel {
   private readonly messages = inject(MessageService);
 
   protected readonly counterFrom = COUNTER_FROM;
+  /** A chip's remove icon is a focusable button; PrimeNG names it "Kaldır" for every tag, which says nothing about what goes. */
+  protected readonly chipPt = { pcChip: { removeIcon: { 'aria-label': 'Etiketi kaldır' } } };
 
   /** What is typed in the tag filter right now. */
   protected readonly typedTag = signal('');
   protected readonly creatingTag = signal(false);
 
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly noteField = viewChild<ElementRef<HTMLTextAreaElement>>('noteField');
   private readonly noteActions = viewChild<ElementRef<HTMLElement>>('noteActions');
   /**
@@ -206,6 +210,12 @@ export class OrganizePanel {
     this.catalog.load().catch(() =>
       this.messages.add({ severity: 'warn', summary: 'Renkler ve etiketler yüklenemedi', detail: 'Sayfayı yenileyince tekrar denenir.' }),
     );
+
+    // PrimeNG's icon marks a chip's remove button `aria-hidden` (its own host binding, set once, after any pass-through attribute), which
+    // hides a focusable button from assistive technology (axe: aria-hidden-focus). The button is shown to them again once it is in the page.
+    afterEveryRender(() => {
+      this.host.nativeElement.querySelectorAll('.p-chip-remove-icon[aria-hidden="true"]').forEach(icon => icon.removeAttribute('aria-hidden'));
+    });
   }
 
   protected openNote(): void {

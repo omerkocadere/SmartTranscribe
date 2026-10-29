@@ -231,6 +231,16 @@ describe('OrganizePanel', () => {
     expect(el.querySelector('p-multiselect')!.textContent).toContain('Ünal Bey');
   });
 
+  it('names the chip remove button and leaves it visible to assistive technology', async () => {
+    const { el } = await render(summary('ready', { tagIds: ['unal'] }));
+
+    const remove = el.querySelector('.p-chip-remove-icon')!;
+    // PrimeNG's icon marks itself aria-hidden although the button is focusable (axe: aria-hidden-focus); the panel takes the attribute off.
+    expect(remove.hasAttribute('aria-hidden')).toBe(false);
+    expect(remove.getAttribute('aria-label')).toBe('Etiketi kaldır');
+    expect(remove.getAttribute('tabindex')).toBe('0');
+  });
+
   it('shows no color as "Yok"', async () => {
     const { el } = await render(summary('ready'));
     expect(el.querySelector('p-select')!.textContent).toContain('Yok');

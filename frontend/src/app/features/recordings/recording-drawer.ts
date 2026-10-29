@@ -54,9 +54,10 @@ const TEXT_FIELDS = 'textarea, [contenteditable="true"], input:not([readonly], [
       </ng-template>
 
       <!-- The drawer's header and padding take more of the window height than a page's: the view's sticky column needs to know. -->
-      <div class="[--view-chrome:11.5rem]">
+      <!-- An article: the view's <header> is then the recording's own, not a second page banner (the drawer has no <main> around it). -->
+      <article class="[--view-chrome:11.5rem]" [attr.aria-label]="'Kayıt: ' + item().name">
         <app-transcript-view [id]="item().id" (organizationSaved)="saved.emit($event)" />
-      </div>
+      </article>
     </p-drawer>
   `,
 })
