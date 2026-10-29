@@ -121,6 +121,14 @@ describe('TagMenu', () => {
     expect(host.events).toEqual(['remove:t1']);
   });
 
+  it('keeps showing what the recordings have when a click changes nothing (failed request): mixed stays mixed, checked stays checked, empty stays empty', async () => {
+    const { open, box, stateOf, fixture } = await render([summary('ready', { id: '1', tagIds: ['t1', 't3'] }), summary('ready', { id: '2', tagIds: ['t3'] })]);
+    await open();
+    for (const name of ['Ünal Bey', 'Çözüm', 'Fatura']) box(name).click();
+    await fixture.whenStable();
+    expect([box('Ünal Bey'), box('Çözüm'), box('Fatura')].map(stateOf)).toEqual(['mixed', 'true', 'false']);
+  });
+
   it('stays open after a click, for the next change, and shows the new state once the recordings change', async () => {
     const { open, box, host, fixture, stateOf } = await render();
     await open();

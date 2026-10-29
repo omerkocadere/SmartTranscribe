@@ -27,7 +27,8 @@ const CATALOG: OrganizerCatalog = {
 @Component({ imports: [HistoryList, UndoToast], template: '<app-history-list /><app-undo-toast />' })
 class Host {}
 
-describe('HistoryList', () => {
+// Each test renders the whole list with PrimeNG overlays in jsdom and takes 1-4 s on a busy machine: the default 5 s is too tight.
+describe('HistoryList', { timeout: 30_000 }, () => {
   supportOverlaysInJsdom();
   let http: HttpTestingController;
 
@@ -836,6 +837,18 @@ describe('HistoryList', () => {
           http.expectOne(BULK).flush(null, { status: 500, statusText: 'Server Error' });
           await page.settle();
           expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Etiket değiştirilemedi.' }));
+          expect(stateOf(box(page, 'Ünal Bey'))).toBe('false');
+        });
+
+        it('leaves a half-checked tag half-checked when the request fails', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01', 'Toplantı');
+          await openTags(page);
+          box(page, 'Ünal Bey').click();
+          await page.settle();
+          http.expectOne(BULK).flush(null, { status: 500, statusText: 'Server Error' });
+          await page.settle();
+          expect(stateOf(box(page, 'Ünal Bey'))).toBe('mixed');
         });
 
         it('sends nothing when every selected recording is already in the state asked for', async () => {

@@ -78,6 +78,18 @@ describe('BlockItem editing', () => {
     expect(textarea.style.height).not.toBe('');
   });
 
+  it('opens the editor from the keyboard: the text is a PrimeNG inplace display named "Metni düzenle: …"', async () => {
+    const { fixture, el } = await render();
+    const display = el.querySelector<HTMLElement>('.p-inplace-display')!;
+    expect(display.getAttribute('role')).toBe('button');
+    expect(display.getAttribute('aria-label')).toBe('Metni düzenle: Merhaba Ünal Bey.');
+
+    display.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+
+    expect(el.querySelector('textarea')).not.toBeNull();
+  });
+
   it('puts the cursor in the textarea as soon as editing starts', async () => {
     const { startEdit } = await render();
     const textarea = await startEdit('Yeni');
@@ -130,7 +142,7 @@ describe('BlockItem editing', () => {
     button('Değişikliği onayla')!.click();
     await fixture.whenStable();
 
-    expect(document.activeElement).toBe(el.querySelector('p'));
+    expect(document.activeElement).toBe(el.querySelector('.p-inplace-display'));
   });
 
   it('returns focus to the text after cancelling', async () => {
@@ -140,7 +152,7 @@ describe('BlockItem editing', () => {
     button('Düzenlemeyi iptal et')!.click();
     await fixture.whenStable();
 
-    expect(document.activeElement).toBe(el.querySelector('p'));
+    expect(document.activeElement).toBe(el.querySelector('.p-inplace-display'));
   });
 
   describe('speaker', () => {

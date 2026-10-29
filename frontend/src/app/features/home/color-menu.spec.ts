@@ -105,6 +105,7 @@ describe('ColorMenu', () => {
     expect(cursor()).toBe(entries()[0]);
   });
 
+  // No wrap-around at the ends: PrimeNG's listbox does not wrap, and the WAI-ARIA listbox pattern does not require it.
   it('walks the entries with the arrow keys, and Home and End', async () => {
     const { open, entries, list, cursor, fixture } = await render();
     await open();
@@ -134,6 +135,19 @@ describe('ColorMenu', () => {
     await open();
     await fixture.whenStable();
     expect(entries().map((b) => b.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
+  });
+
+  it.each(['Enter', 'Space'])('picks the color under the cursor with %s and closes the menu', async (key) => {
+    const { open, list, entries, host } = await render();
+    await open();
+    await vi.waitFor(() => expect(document.activeElement).toBe(list()));
+    pressKey('ArrowDown');
+    await vi.waitFor(() => expect(entries()[1].getAttribute('data-p-focused')).toBe('true'));
+
+    pressKey(key);
+
+    expect(host.picked).toEqual(['yapilacak']);
+    await vi.waitFor(() => expect(entries()).toEqual([]));
   });
 
   it('closes on Escape and gives focus back to the trigger', async () => {

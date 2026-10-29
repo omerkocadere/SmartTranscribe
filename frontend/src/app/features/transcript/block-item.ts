@@ -1,8 +1,9 @@
-import { afterNextRender, Component, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
 import { TranscriptBlock } from '@core/api/models';
 import { formatClock } from '@core/format/time';
 import { FormsModule } from '@angular/forms';
 import { Button } from 'primeng/button';
+import { Inplace } from 'primeng/inplace';
 import { Select } from 'primeng/select';
 import { Textarea } from 'primeng/textarea';
 
@@ -13,7 +14,7 @@ export interface SpeakerOption {
 
 @Component({
   selector: 'app-block-item',
-  imports: [Button, Select, Textarea, FormsModule],
+  imports: [Button, Inplace, Select, Textarea, FormsModule],
   host: {
     class: 'group block rounded-xl border-l-2 px-4 py-3 transition-colors',
     '[class.border-primary]': 'active()',
@@ -50,43 +51,40 @@ export interface SpeakerOption {
           <div class="mb-0.5 text-xs font-semibold tracking-wide uppercase" [style.color]="color()">{{ name() }}</div>
         }
 
-        @if (editing()) {
-          <div (keydown.escape)="cancel()">
-            <textarea
-              #editor
-              pTextarea
-              rows="1"
-              [autoResize]="true"
-              [fluid]="true"
-              [value]="block().text"
-              [attr.aria-label]="clock() + ' bloğunun metni'"
-            ></textarea>
-            <div class="mt-1 flex justify-end gap-1">
-              <p-button icon="pi pi-check" [rounded]="true" size="small" ariaLabel="Değişikliği onayla" (onClick)="confirm()" />
-              <p-button
-                icon="pi pi-times"
-                [text]="true"
-                [rounded]="true"
-                size="small"
-                severity="secondary"
-                ariaLabel="Düzenlemeyi iptal et"
-                (onClick)="cancel()"
-              />
-            </div>
-          </div>
+        @if (editable()) {
+          <!-- Click or Enter on the text opens the editor (PrimeNG's own key handling); confirm and cancel close it from here. -->
+          <p-inplace #inplace [pt]="displayPt()" (onActivate)="startEdit()">
+            <ng-template #display>
+              <p #text class="m-0 rounded leading-relaxed whitespace-pre-wrap text-surface-100">{{ block().text }}</p>
+            </ng-template>
+            <ng-template #content>
+              <div (keydown.escape)="cancel()">
+                <textarea
+                  #editor
+                  pTextarea
+                  rows="1"
+                  [autoResize]="true"
+                  [fluid]="true"
+                  [value]="block().text"
+                  [attr.aria-label]="clock() + ' bloğunun metni'"
+                ></textarea>
+                <div class="mt-1 flex justify-end gap-1">
+                  <p-button icon="pi pi-check" [rounded]="true" size="small" ariaLabel="Değişikliği onayla" (onClick)="confirm()" />
+                  <p-button
+                    icon="pi pi-times"
+                    [text]="true"
+                    [rounded]="true"
+                    size="small"
+                    severity="secondary"
+                    ariaLabel="Düzenlemeyi iptal et"
+                    (onClick)="cancel()"
+                  />
+                </div>
+              </div>
+            </ng-template>
+          </p-inplace>
         } @else {
-          <!-- Click-to-edit text: it has to stay a paragraph (the line breaks, the text selection), so it gets the button role by hand. -->
-          <p
-            #text
-            class="m-0 rounded leading-relaxed whitespace-pre-wrap text-surface-100"
-            [class.cursor-text]="editable()"
-            [class.hover:bg-surface-800/40]="editable()"
-            [attr.tabindex]="editable() ? 0 : null"
-            [attr.role]="editable() ? 'button' : null"
-            [attr.aria-label]="editable() ? 'Metni düzenle: ' + block().text : null"
-            (click)="startEdit()"
-            (keydown.enter)="startEdit(); $event.preventDefault()"
-          >{{ block().text }}</p>
+          <p class="m-0 leading-relaxed whitespace-pre-wrap text-surface-100">{{ block().text }}</p>
         }
       </div>
     </div>
@@ -106,8 +104,14 @@ export class BlockItem {
 
   protected readonly editing = signal(false);
   private readonly editor = viewChild<ElementRef<HTMLTextAreaElement>>('editor');
-  private readonly text = viewChild<ElementRef<HTMLElement>>('text');
+  private readonly inplace = viewChild(Inplace);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+
+  /** The display element is PrimeNG's own button-role div; it carries the name that tells what it does. */
+  protected readonly displayPt = computed(() => ({
+    display: { 'aria-label': 'Metni düzenle: ' + this.block().text, class: 'cursor-text rounded hover:bg-surface-800/40' },
+  }));
 
   protected clock(): string {
     return formatClock(this.block().startMs);
@@ -139,7 +143,8 @@ export class BlockItem {
   private finish(commit: boolean): void {
     const value = this.editor()?.nativeElement.value ?? this.block().text;
     this.editing.set(false);
+    this.inplace()?.active.set(false);
     if (commit && value !== this.block().text) this.textChange.emit(value);
-    afterNextRender(() => this.text()?.nativeElement.focus(), { injector: this.injector });
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('.p-inplace-display')?.focus(), { injector: this.injector });
   }
 }

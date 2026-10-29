@@ -124,7 +124,7 @@ export class HistoryRow {
   protected readonly stripePt = computed(() => ({
     root: {
       class: 'relative h-full w-full min-w-0 rounded-none p-0',
-      'aria-haspopup': 'menu',
+      'aria-haspopup': 'dialog',
       title: this.color()?.name ?? 'Renk yok',
     },
   }));

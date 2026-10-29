@@ -38,12 +38,14 @@ type TagState = 'true' | 'false' | 'mixed';
             @for (tag of rows(); track tag.id) {
               <!-- A checkbox per tag: checked on all of the selected recordings, indeterminate on some. -->
               <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-surface-0 hover:bg-surface-800">
+                <!-- Read-only to PrimeNG and driven by the click handler: a click that changes nothing (the request failed, or a change is already on its way) must leave the box as it was. -->
                 <p-checkbox
                   [binary]="true"
+                  [readonly]="true"
                   [ngModel]="tag.state === 'true'"
                   [indeterminate]="tag.state === 'mixed'"
                   [pt]="tag.pt"
-                  (onChange)="choose(tag.id, tag.state)"
+                  (click)="pressed($event, tag.id, tag.state)"
                 />
                 <span class="min-w-0 flex-1 truncate">{{ tag.name }}</span>
               </label>
@@ -108,6 +110,12 @@ export class TagMenu {
   toggle(event: Event): void {
     this.trigger = event.currentTarget as HTMLElement;
     this.popover().toggle(event);
+  }
+
+  /** The box shows what the recordings have, never what was clicked: the click is cancelled and the new state arrives with the recordings. */
+  protected pressed(event: Event, id: string, state: TagState): void {
+    event.preventDefault();
+    this.choose(id, state);
   }
 
   /** Half-checked or empty adds to all of them; checked removes from all of them. */
