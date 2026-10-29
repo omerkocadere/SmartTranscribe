@@ -7,6 +7,8 @@ import { formatClock } from '@core/format/time';
 import { Message } from 'primeng/message';
 import { AudioBar } from './audio-bar';
 import { BlockItem, SpeakerOption } from './block-item';
+import { OrganizationDraft } from './organization-draft';
+import { OrganizePanel } from './organize-panel';
 import { SpeakerPanel } from './speaker-panel';
 import { speakerColor } from './speaker-colors';
 import { StatusPanel } from './status-panel';
@@ -16,8 +18,8 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
 
 @Component({
   selector: 'app-transcript-page',
-  imports: [RouterLink, DatePipe, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel],
-  providers: [TranscriptState],
+  imports: [RouterLink, DatePipe, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel, OrganizePanel],
+  providers: [TranscriptState, OrganizationDraft],
   host: {
     '(window:wheel)': 'lastManualScroll = now()',
     '(window:touchmove)': 'lastManualScroll = now()',
@@ -80,6 +82,8 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
         </p>
       }
 
+      <app-organize-panel />
+
       <app-status-panel [detail]="d" (retry)="state.retry($event)" class="mb-6" />
 
       @if (d.status === 'ready' && d.document) {
@@ -136,6 +140,7 @@ export class TranscriptPage implements OnInit {
   readonly id = input.required<string>();
 
   protected readonly state = inject(TranscriptState);
+  private readonly draft = inject(OrganizationDraft);
   private readonly api = inject(TranscriptsApi);
   protected readonly audioBar = viewChild(AudioBar);
 
@@ -147,6 +152,12 @@ export class TranscriptPage implements OnInit {
   ];
 
   constructor() {
+    // The draft only takes the first values (and a new id); the polls that follow never reach what the user is editing.
+    effect(() => {
+      const d = this.state.detail();
+      if (d) this.draft.init(d.id, d);
+    });
+
     // Keep the spoken block in view while playing, unless the user is scrolling by hand.
     effect(() => {
       const id = this.state.activeBlockId();
@@ -177,14 +188,18 @@ export class TranscriptPage implements OnInit {
 
   /** Exports read the server copy, so edits still waiting for autosave are saved first. */
   protected async exportLatest(event: MouseEvent, format: ExportFormat): Promise<void> {
-    if (!this.state.hasUnsavedChanges()) return;
+    if (!this.hasUnsavedChanges()) return;
     event.preventDefault();
-    await this.state.flushNow();
+    await Promise.all([this.state.flushNow(), this.draft.flushNow()]);
     window.location.href = this.exportUrl(format);
   }
 
   protected warnUnsaved(event: BeforeUnloadEvent): void {
-    if (this.state.hasUnsavedChanges()) event.preventDefault();
+    if (this.hasUnsavedChanges()) event.preventDefault();
+  }
+
+  private hasUnsavedChanges(): boolean {
+    return this.state.hasUnsavedChanges() || this.draft.hasUnsavedChanges();
   }
 
   protected clock(ms: number): string {

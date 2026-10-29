@@ -1,0 +1,245 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
+import { MessageService } from 'primeng/api';
+import { MultiSelect } from 'primeng/multiselect';
+import { summary } from '../../testing/fixtures';
+import { OrganizationDraft } from './organization-draft';
+import { OrganizePanel } from './organize-panel';
+
+const CATALOG: OrganizerCatalog = {
+  colors: [
+    { id: 'onemli', name: 'Önemli', tone: 'red' },
+    { id: 'yapilacak', name: 'Yapılacak', tone: 'yellow' },
+    { id: 'yapildi', name: 'Yapıldı', tone: 'green' },
+  ],
+  tags: [
+    { id: 'unal', name: 'Ünal Bey' },
+    { id: 'is', name: 'İş' },
+  ],
+};
+const PUT = '/api/transcripts/abc/organization';
+const TAGS = { method: 'POST', url: '/api/organizer/tags' };
+
+/** The panel is handed its draft by the page; this host does the same. */
+@Component({ imports: [OrganizePanel], providers: [OrganizationDraft], template: '<app-organize-panel />' })
+class Host {}
+
+describe('OrganizePanel', () => {
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // jsdom has no matchMedia, which the PrimeNG overlay motion asks for when a panel opens.
+    vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), MessageService],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    http.verify();
+  });
+
+  async function render(from: TranscriptSummary = summary('transcribing')) {
+    const fixture = TestBed.createComponent(Host);
+    const draft = fixture.debugElement.injector.get(OrganizationDraft);
+    draft.init(from.id, from);
+    fixture.detectChanges();
+    http.expectOne('/api/organizer').flush(CATALOG);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const note = () => el.querySelector<HTMLTextAreaElement>('textarea')!;
+    const status = () => el.querySelector('[aria-live="polite"]')!.textContent ?? '';
+    const panel = () => fixture.debugElement.query(By.directive(OrganizePanel)).componentInstance as { createTag(name: string): Promise<void> };
+    return { fixture, el, draft, note, status, panel };
+  }
+
+  /** Lets timers, microtasks and the overlay's animation frames run, then renders. */
+  async function settle(fixture: ComponentFixture<unknown>) {
+    await vi.advanceTimersByTimeAsync(50);
+    fixture.detectChanges();
+  }
+
+  function type(note: HTMLTextAreaElement, text: string) {
+    note.value = text;
+    note.dispatchEvent(new Event('input'));
+  }
+
+  it('is usable on a transcript that is still being processed', async () => {
+    const { el, note } = await render(summary('transcribing'));
+
+    expect(el.textContent).toContain('Renk');
+    expect(el.textContent).toContain('Etiketler');
+    expect(note().getAttribute('aria-label')).toBe('Not');
+    expect(note().disabled).toBe(false);
+  });
+
+  it('shows the chosen color by name and the tags as chips', async () => {
+    const { el } = await render(summary('ready', { colorId: 'yapilacak', tagIds: ['unal'] }));
+
+    expect(el.querySelector('p-select')!.textContent).toContain('Yapılacak');
+    expect(el.querySelector('p-multiselect')!.textContent).toContain('Ünal Bey');
+  });
+
+  it('shows no color as "Yok"', async () => {
+    const { el } = await render(summary('ready'));
+    expect(el.querySelector('p-select')!.textContent).toContain('Yok');
+  });
+
+  it('the note holds at most 2000 characters', async () => {
+    const { note } = await render();
+    expect(note().maxLength).toBe(2000);
+  });
+
+  it('typing the note saves it 800 ms later and says so', async () => {
+    const { note, fixture, status } = await render();
+
+    type(note(), 'Toplantı notu');
+    http.expectNone(PUT);
+    await vi.advanceTimersByTimeAsync(800);
+    const req = http.expectOne(PUT);
+    expect(req.request.body).toEqual({ colorId: null, tagIds: [], note: 'Toplantı notu' });
+    fixture.detectChanges();
+    expect(status()).toContain('Kaydediliyor…');
+
+    req.flush(null);
+  });
+
+  it('says Kaydedildi once the save is through and Kaydedilemedi, tekrar denenecek when it fails', async () => {
+    const { note, fixture, status } = await render();
+
+    type(note(), 'a');
+    await vi.advanceTimersByTimeAsync(800);
+    http.expectOne(PUT).flush(null);
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(status()).toContain('Kaydedildi');
+
+    type(note(), 'ab');
+    await vi.advanceTimersByTimeAsync(800);
+    http.expectOne(PUT).flush(null, { status: 500, statusText: 'Server Error' });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(status()).toContain('Kaydedilemedi, tekrar denenecek');
+
+    await vi.advanceTimersByTimeAsync(5000);
+    http.expectOne(PUT).flush(null);
+  });
+
+  it('counts the characters left only when fewer than 200 remain', async () => {
+    const { el, fixture, note } = await render(summary('ready', { note: 'x'.repeat(1800) }));
+    expect(el.textContent).not.toContain('karakter kaldı');
+
+    type(note(), 'x'.repeat(1801));
+    await settle(fixture);
+    expect(el.textContent).toContain('199 karakter kaldı');
+
+    type(note(), 'x'.repeat(2000));
+    await settle(fixture);
+    expect(el.textContent).toContain('0 karakter kaldı');
+
+    await vi.advanceTimersByTimeAsync(800);
+    http.expectOne(PUT).flush(null);
+  });
+
+  it('picking a color saves at once', async () => {
+    const { el, fixture } = await render();
+
+    el.querySelector<HTMLElement>('p-select')!.click();
+    await settle(fixture);
+    [...el.querySelectorAll<HTMLElement>('p-select li[role="option"]')].find(o => o.textContent?.includes('Yapıldı'))!.click();
+
+    expect(http.expectOne(PUT).request.body).toEqual({ colorId: 'yapildi', tagIds: [], note: '' });
+  });
+
+  it('picking "Yok" takes the color away', async () => {
+    const { el, fixture } = await render(summary('ready', { colorId: 'onemli' }));
+
+    el.querySelector<HTMLElement>('p-select')!.click();
+    await settle(fixture);
+    [...el.querySelectorAll<HTMLElement>('p-select li[role="option"]')].find(o => o.textContent?.trim() === 'Yok')!.click();
+
+    expect(http.expectOne(PUT).request.body.colorId).toBeNull();
+  });
+
+  it('choosing and removing tags saves the full list', async () => {
+    const { fixture } = await render(summary('ready', { tagIds: ['unal'] }));
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+
+    tags.updateModel(['unal', 'is'], new Event('click'));
+    const added = http.expectOne(PUT);
+    expect(added.request.body.tagIds).toEqual(['unal', 'is']);
+    added.flush(null);
+    await settle(fixture);
+
+    tags.updateModel(['is'], new Event('click'));
+    expect(http.expectOne(PUT).request.body.tagIds).toEqual(['is']);
+  });
+
+  it('a typed name that no tag has yet can be created and is added to the recording', async () => {
+    const { el, fixture } = await render();
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+
+    tags.show();
+    await settle(fixture);
+    const filter = el.querySelector<HTMLInputElement>('input.p-multiselect-filter')!;
+    filter.value = 'Acil';
+    filter.dispatchEvent(new Event('input'));
+    await settle(fixture);
+
+    const create = [...el.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('"Acil" etiketini oluştur'))!;
+    create.click();
+    http.expectOne(TAGS).flush({ id: 'acil', name: 'Acil' });
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/organizer').flush({ ...CATALOG, tags: [...CATALOG.tags, { id: 'acil', name: 'Acil' }] });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(http.expectOne(PUT).request.body.tagIds).toEqual(['acil']);
+  });
+
+  it('does not offer to create a name a tag already has', async () => {
+    const { el, fixture } = await render();
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+
+    tags.show();
+    await settle(fixture);
+    const filter = el.querySelector<HTMLInputElement>('input.p-multiselect-filter')!;
+    filter.value = 'iş';
+    filter.dispatchEvent(new Event('input'));
+    await settle(fixture);
+
+    expect(el.textContent).not.toContain('etiketini oluştur');
+  });
+
+  it("shows the server's refusal in a toast when the tag cannot be created", async () => {
+    const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
+    const { panel } = await render();
+
+    const done = panel().createTag('Acil');
+    http.expectOne(TAGS).flush({ detail: 'En fazla 200 etiket olabilir.' }, { status: 409, statusText: 'Conflict' });
+    await done;
+
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'En fazla 200 etiket olabilir.' }));
+  });
+
+  it('when the tag was created but the list refresh fails, the message is ours and not the raw HTTP error', async () => {
+    const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
+    const { panel } = await render();
+
+    const done = panel().createTag('Acil');
+    http.expectOne(TAGS).flush({ id: 'acil', name: 'Acil' });
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/organizer').flush(null, { status: 500, statusText: 'Server Error' });
+    await done;
+
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Etiket oluşturuldu, ancak liste yenilenemedi.' }));
+  });
+});
