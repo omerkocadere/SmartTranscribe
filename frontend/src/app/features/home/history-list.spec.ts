@@ -496,7 +496,7 @@ describe('HistoryList', () => {
         page.chip('Önemli').click();
         await page.settle();
         expect(page.rowNames()).toEqual(['Ünal Bey 01']);
-        expect(page.count()).toBe("2 kayıt seçili (1'i gizli)");
+        expect(page.count()).toBe('2 kayıt seçili (1 tanesi gizli)');
 
         page.button('Renk')!.click();
         await page.settle();
@@ -587,6 +587,19 @@ describe('HistoryList', () => {
           await page.settle();
           expect(page.count()).toBeNull();
           expect(page.tick('Ünal Bey 01').checked).toBe(false);
+        });
+
+        it('puts focus on "Tümünü seç" when it was inside the bar, which goes away with the selection', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          page.button('Renk')!.focus();
+          expect(document.activeElement).toBe(page.button('Renk'));
+
+          page.press('Escape');
+          await page.settle();
+
+          expect(page.count()).toBeNull();
+          expect(document.activeElement).toBe(page.selectAll());
         });
 
         it('does nothing when nothing is selected', async () => {

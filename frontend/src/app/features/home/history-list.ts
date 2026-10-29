@@ -216,7 +216,8 @@ export class HistoryList {
     if (event.target instanceof Element && event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
     // This runs before the menu's own handler closes it, so an open one is still in the page.
     if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-    this.selection.clear();
+    // Focus may be in the bar, which goes away with the selection.
+    this.clearSelection();
   }
 
   /**

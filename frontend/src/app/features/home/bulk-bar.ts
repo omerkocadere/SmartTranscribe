@@ -30,7 +30,7 @@ const HEIGHT_VAR = '--bulk-bar-h';
       <span data-count class="mr-auto font-medium text-surface-0">
         {{ items().length }} kayıt seçili
         @if (hiddenCount() > 0) {
-          <span class="font-normal text-surface-300">({{ hiddenCount() }}'i gizli)</span>
+          <span class="font-normal text-surface-300">({{ hiddenCount() }} tanesi gizli)</span>
         }
       </span>
 
