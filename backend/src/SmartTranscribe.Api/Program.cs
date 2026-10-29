@@ -48,6 +48,7 @@ var app = builder.Build();
 
 app.MapHealthEndpoints();
 app.MapTranscriptEndpoints();
+app.MapOrganizerEndpoints();
 
 app.Run();
 
