@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Text;
+using SmartTranscribe.Api.Audio;
 using SmartTranscribe.Api.Export;
 using SmartTranscribe.Api.Jobs;
 
@@ -87,7 +89,8 @@ public static class TranscriptEndpoints
         };
     }
 
-    private static async Task<IResult> UploadAsync(HttpRequest request, TranscriptStore store, TranscriptionQueue queue, CancellationToken ct)
+    private static async Task<IResult> UploadAsync(
+        HttpRequest request, TranscriptStore store, TranscriptionQueue queue, IAudioTools audio, ILoggerFactory loggers, CancellationToken ct)
     {
         if (!request.HasFormContentType)
             return Problem(StatusCodes.Status400BadRequest, "Dosya seçilmedi.");
@@ -104,6 +107,21 @@ public static class TranscriptEndpoints
 
         await using var upload = file.OpenReadStream();
         var meta = await store.CreateAsync(file.FileName, upload, settings, ct);
+
+        // Probe before queueing so a broken file is rejected on the spot instead of leaving a failed job in the history.
+        try
+        {
+            await audio.ProbeDurationAsync(Path.Combine(store.FolderOf(meta.Id), meta.UploadFileName!), ct);
+        }
+        catch (AudioProcessingException ex)
+        {
+            await store.DeleteAsync(meta.Id, ct);
+            if (ex.InnerException is Win32Exception)
+                return Problem(StatusCodes.Status503ServiceUnavailable, "ffmpeg bulunamadı. README'deki kurulum adımlarına bakın.");
+            loggers.CreateLogger(nameof(TranscriptEndpoints)).LogInformation(ex, "Rejected unreadable upload {FileName}", file.FileName);
+            return Problem(StatusCodes.Status422UnprocessableEntity, "Bu dosya okunamadı; bozuk ya da ses dosyası değil.");
+        }
+
         queue.Enqueue(meta.Id);
         return Results.Accepted($"/api/transcripts/{meta.Id}", TranscriptSummary.From(meta));
     }

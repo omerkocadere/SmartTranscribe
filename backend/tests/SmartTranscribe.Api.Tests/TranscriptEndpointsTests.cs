@@ -63,6 +63,20 @@ public sealed class TranscriptEndpointsTests(ApiFactory factory) : IClassFixture
     }
 
     [Fact]
+    public async Task Upload_of_unreadable_file_returns_422_and_keeps_nothing()
+    {
+        var before = Directory.Exists(Path.Combine(factory.Root, "transcripts"))
+            ? Directory.GetDirectories(Path.Combine(factory.Root, "transcripts")).Length
+            : 0;
+
+        var resp = await client.PostAsync("/api/transcripts", ApiFactory.Multipart("bozuk.m4a", "bu bir ses dosyası değil"u8.ToArray()), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains("okunamadı", (await resp.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("detail").GetString());
+        Assert.Equal(before, Directory.GetDirectories(Path.Combine(factory.Root, "transcripts")).Length);
+    }
+
+    [Fact]
     public async Task List_returns_newest_first()
     {
         var older = await SeedMeta(JobStatus.Ready);
