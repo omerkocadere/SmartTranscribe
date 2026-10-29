@@ -46,6 +46,10 @@ const NO_MOTION = 'animate-none!';
     '(window:beforeunload)': 'warnUnsaved($event)',
   },
   template: `
+    <!-- The page has a heading before the recording does: its name takes this one's place once it is here. -->
+    @if (!state.detail() && showTitle()) {
+      <h1 class="sr-only">Döküm</h1>
+    }
     @if (state.loadError() && !state.detail()) {
       <p class="rounded-2xl border border-surface-800 p-8 text-center text-surface-400">Döküm bulunamadı ya da sunucuya ulaşılamadı.</p>
     } @else if (loading()) {

@@ -149,7 +149,9 @@ describe('TranscriptView', () => {
       expect(placeholder.querySelectorAll('p-skeleton').length).toBeGreaterThan(15);
       expect(placeholder.querySelector('.grid')).not.toBeNull();
       expect(el.textContent).not.toContain('Döküm bulunamadı');
-      expect(el.querySelector('h1')).toBeNull();
+      // The page is not left without a heading meanwhile: a hidden one, until the recording's name is there.
+      expect(el.querySelector('h1')!.classList).toContain('sr-only');
+      expect(el.querySelector('h1')!.textContent).toBe('Döküm');
       expect(el.getAttribute('aria-busy')).toBe('true');
       expect(el.querySelector('[data-load-status]')!.getAttribute('aria-live')).toBe('polite');
       expect(el.querySelector('[data-load-status]')!.textContent).toBe('Döküm yükleniyor…');
@@ -162,6 +164,7 @@ describe('TranscriptView', () => {
       fixture.detectChanges();
 
       expect(skeleton(el)).toBeNull();
+      expect(el.querySelectorAll('h1').length).toBe(1);
       expect(el.querySelector('h1')!.textContent).toContain('Toplantı');
       expect(el.getAttribute('aria-busy')).toBeNull();
       expect(el.querySelector('[data-load-status]')!.textContent).toBe('');
@@ -178,6 +181,17 @@ describe('TranscriptView', () => {
       expect(el.textContent).toContain('Döküm bulunamadı');
       expect(skeleton(el)).toBeNull();
       expect(el.getAttribute('aria-busy')).toBeNull();
+      expect(el.querySelector('h1')!.classList).toContain('sr-only');
+    });
+
+    it('has no heading of its own while loading where something else names the recording', async () => {
+      const fixture = TestBed.createComponent(TranscriptView);
+      fixture.componentRef.setInput('id', 'abc');
+      fixture.componentRef.setInput('showTitle', false);
+      fixture.detectChanges();
+      http.expectOne('/api/transcripts/abc');
+
+      expect((fixture.nativeElement as HTMLElement).querySelector('h1')).toBeNull();
     });
 
     it('does not shimmer when the system asks for less motion', () => {
