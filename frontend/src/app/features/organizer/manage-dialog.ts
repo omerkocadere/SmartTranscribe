@@ -1,4 +1,4 @@
-import { afterNextRender, Component, computed, effect, inject, Injector, model, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, computed, effect, inject, Injector, model, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ColorTone, OrganizerColor, OrganizerTag, TranscriptSummary } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
@@ -9,6 +9,7 @@ import { Button } from 'primeng/button';
 import { Dialog } from 'primeng/dialog';
 import { InputText } from 'primeng/inputtext';
 import { SelectButton } from 'primeng/selectbutton';
+import { TableModule } from 'primeng/table';
 import { lastValueFrom } from 'rxjs';
 
 const LOCALE = 'tr';
@@ -58,20 +59,36 @@ function freeName(base: string, taken: string[]): string {
  */
 @Component({
   selector: 'app-manage-dialog',
-  imports: [FormsModule, Dialog, Button, InputText, SelectButton],
+  imports: [FormsModule, Dialog, Button, InputText, SelectButton, TableModule],
   template: `
-    <p-dialog header="Renkleri ve etiketleri yönet" [(visible)]="visible" [modal]="true" [style]="{ width: '40rem', maxWidth: '95vw' }">
+    <p-dialog
+      header="Renkleri ve etiketleri yönet"
+      [(visible)]="visible"
+      [modal]="true"
+      [style]="{ width: '50rem', maxWidth: '95vw' }"
+      closeAriaLabel="Kapat"
+      (onHide)="closed.emit()"
+    >
       <div class="flex flex-col gap-8">
         <section aria-labelledby="manage-colors-title">
-          <h3 id="manage-colors-title" class="mb-3 text-sm font-medium text-surface-300">Renkler</h3>
-          <ul class="flex flex-col gap-4">
-            @for (row of colorRows(); track row.color.id) {
-              <li [attr.data-row]="row.color.name">
-                <div class="flex items-center gap-1">
+          <h2 id="manage-colors-title" class="mb-3 text-sm font-medium text-surface-300">Renkler</h2>
+          <p-table [value]="colorRows()" [rowTrackBy]="trackColor" size="small" [pt]="colorsTablePt">
+            <ng-template #header>
+              <tr>
+                <th>Ad</th>
+                <th>Ton</th>
+                <th><span class="sr-only">Sıra</span></th>
+                <th><span class="sr-only">Sil</span></th>
+              </tr>
+            </ng-template>
+            <ng-template #body let-row>
+              <tr [attr.data-row]="row.color.name">
+                <td class="align-top">
                   <input
                     #field
                     pInputText
-                    class="min-w-0 flex-1"
+                    pSize="small"
+                    class="w-40"
                     [id]="'manage-color-' + row.color.id"
                     aria-label="Renk adı"
                     [attr.maxlength]="colorNameMax"
@@ -80,11 +97,35 @@ function freeName(base: string, taken: string[]): string {
                     (keydown.escape)="revert(field, row.color.name, $event)"
                     (blur)="renameColor(row.color, field)"
                   />
+                  @if (errors()['c:' + row.color.id]; as message) {
+                    <p role="alert" class="mt-1 text-xs text-red-300">{{ message }}</p>
+                  }
+                </td>
+                <td class="align-top">
+                  <span class="sr-only" [id]="'manage-tone-' + row.color.id">Ton: {{ row.color.name }}</span>
+                  <p-selectbutton
+                    [options]="row.tones"
+                    optionLabel="label"
+                    optionValue="value"
+                    optionDisabled="disabled"
+                    [allowEmpty]="false"
+                    [ariaLabelledBy]="'manage-tone-' + row.color.id"
+                    size="small"
+                    [ngModel]="row.tone"
+                    (ngModelChange)="changeTone(row.color, $event)"
+                  >
+                    <ng-template #item let-option>
+                      <span class="block size-3.5 rounded-full" [style.background]="option.hex" aria-hidden="true"></span>
+                    </ng-template>
+                  </p-selectbutton>
+                </td>
+                <td class="align-top whitespace-nowrap">
                   <p-button
                     type="button"
                     icon="pi pi-arrow-up"
                     [ariaLabel]="'Yukarı taşı: ' + row.color.name"
                     severity="secondary"
+                    size="small"
                     text
                     rounded
                     [disabled]="row.first"
@@ -95,44 +136,28 @@ function freeName(base: string, taken: string[]): string {
                     icon="pi pi-arrow-down"
                     [ariaLabel]="'Aşağı taşı: ' + row.color.name"
                     severity="secondary"
+                    size="small"
                     text
                     rounded
                     [disabled]="row.last"
                     (onClick)="move(row.color, 1)"
                   />
+                </td>
+                <td class="align-top">
                   <p-button
                     type="button"
                     icon="pi pi-trash"
                     [ariaLabel]="'Sil: ' + row.color.name"
                     severity="danger"
+                    size="small"
                     text
                     rounded
                     (onClick)="confirmDeleteColor(row.color)"
                   />
-                </div>
-                <span class="sr-only" [id]="'manage-tone-' + row.color.id">Ton: {{ row.color.name }}</span>
-                <p-selectbutton
-                  class="mt-2 block"
-                  [options]="row.tones"
-                  optionLabel="label"
-                  optionValue="value"
-                  optionDisabled="disabled"
-                  [allowEmpty]="false"
-                  [ariaLabelledBy]="'manage-tone-' + row.color.id"
-                  size="small"
-                  [ngModel]="row.tone"
-                  (ngModelChange)="changeTone(row.color, $event)"
-                >
-                  <ng-template #item let-option>
-                    <span class="block size-3.5 rounded-full" [style.background]="option.hex" aria-hidden="true"></span>
-                  </ng-template>
-                </p-selectbutton>
-                @if (errors()['c:' + row.color.id]; as message) {
-                  <p role="alert" class="mt-1 text-xs text-red-300">{{ message }}</p>
-                }
-              </li>
-            }
-          </ul>
+                </td>
+              </tr>
+            </ng-template>
+          </p-table>
           @if (errors()['colors']; as message) {
             <p role="alert" class="mt-2 text-xs text-red-300">{{ message }}</p>
           }
@@ -149,42 +174,59 @@ function freeName(base: string, taken: string[]): string {
         </section>
 
         <section aria-labelledby="manage-tags-title">
-          <h3 id="manage-tags-title" class="mb-3 text-sm font-medium text-surface-300">Etiketler</h3>
-          <ul class="flex flex-col gap-3">
-            @for (row of tagRows(); track row.tag.id) {
-              <li [attr.data-row]="row.tag.name">
-                <div class="flex items-center gap-2">
-                  <input
-                    #field
-                    pInputText
-                    class="min-w-0 flex-1"
-                    [id]="'manage-tag-' + row.tag.id"
-                    aria-label="Etiket adı"
-                    [attr.maxlength]="tagNameMax"
-                    [value]="row.tag.name"
-                    (keydown.enter)="renameTag(row.tag, field)"
-                    (keydown.escape)="revert(field, row.tag.name, $event)"
-                    (blur)="renameTag(row.tag, field)"
-                  />
-                  @if (row.uses !== null) {
-                    <span class="shrink-0 text-xs text-surface-400">{{ row.uses }} kayıtta</span>
-                  }
-                  <p-button
-                    type="button"
-                    icon="pi pi-trash"
-                    [ariaLabel]="'Sil: ' + row.tag.name"
-                    severity="danger"
-                    text
-                    rounded
-                    (onClick)="confirmDeleteTag(row.tag, row.uses)"
-                  />
-                </div>
-                @if (errors()['t:' + row.tag.id]; as message) {
-                  <p role="alert" class="mt-1 text-xs text-red-300">{{ message }}</p>
-                }
-              </li>
-            }
-          </ul>
+          <h2 id="manage-tags-title" class="mb-3 text-sm font-medium text-surface-300">Etiketler</h2>
+          @if (tagRows().length) {
+            <p-table [value]="tagRows()" [rowTrackBy]="trackTag" size="small" [pt]="tagsTablePt">
+              <ng-template #header>
+                <tr>
+                  <th>Ad</th>
+                  <th>Kayıt</th>
+                  <th><span class="sr-only">Sil</span></th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-row>
+                <tr [attr.data-row]="row.tag.name">
+                  <td class="w-full align-top">
+                    <input
+                      #field
+                      pInputText
+                      pSize="small"
+                      class="w-full"
+                      [id]="'manage-tag-' + row.tag.id"
+                      aria-label="Etiket adı"
+                      [attr.maxlength]="tagNameMax"
+                      [value]="row.tag.name"
+                      (keydown.enter)="renameTag(row.tag, field)"
+                      (keydown.escape)="revert(field, row.tag.name, $event)"
+                      (blur)="renameTag(row.tag, field)"
+                    />
+                    @if (errors()['t:' + row.tag.id]; as message) {
+                      <p role="alert" class="mt-1 text-xs text-red-300">{{ message }}</p>
+                    }
+                  </td>
+                  <td class="align-top text-xs whitespace-nowrap text-surface-400">
+                    @if (row.uses !== null) {
+                      {{ row.uses }} kayıtta
+                    }
+                  </td>
+                  <td class="align-top">
+                    <p-button
+                      type="button"
+                      icon="pi pi-trash"
+                      [ariaLabel]="'Sil: ' + row.tag.name"
+                      severity="danger"
+                      size="small"
+                      text
+                      rounded
+                      (onClick)="confirmDeleteTag(row.tag, row.uses)"
+                    />
+                  </td>
+                </tr>
+              </ng-template>
+            </p-table>
+          } @else {
+            <p class="text-sm text-surface-400">Henüz etiket yok.</p>
+          }
           @if (errors()['tags']; as message) {
             <p role="alert" class="mt-2 text-xs text-red-300">{{ message }}</p>
           }
@@ -201,6 +243,14 @@ export class ManageDialog {
   private readonly injector = inject(Injector);
 
   readonly visible = model<boolean>(false);
+  /** The dialog is gone (after its closing animation): the opener can take focus back. */
+  readonly closed = output<void>();
+
+  protected readonly colorsTablePt = { table: { 'aria-labelledby': 'manage-colors-title' } };
+  protected readonly tagsTablePt = { table: { 'aria-labelledby': 'manage-tags-title' } };
+  /** Rows are kept by id, so a field being typed in survives the catalog reloading after another row's change. */
+  protected readonly trackColor = (_: number, row: ColorRow) => row.color.id;
+  protected readonly trackTag = (_: number, row: TagRow) => row.tag.id;
 
   protected readonly maxColors = MAX_COLORS;
   protected readonly colorNameMax = COLOR_NAME_MAX;

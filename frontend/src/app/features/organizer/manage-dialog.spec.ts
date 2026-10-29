@@ -101,6 +101,42 @@ describe('ManageDialog', () => {
     const rows = Array.from(body.querySelectorAll<HTMLElement>('[data-row]')).map((r) => r.dataset['row']);
     expect(rows).toEqual(['Önemli', 'Yapılacak', 'Yapıldı', 'Ali', 'İş', 'Zeynep']);
     expect(body.querySelector('[role="dialog"]')!.textContent).toContain('Renkleri ve etiketleri yönet');
+    expect(body.querySelector('.p-dialog-close-button')!.getAttribute('aria-label')).toBe('Kapat');
+  });
+
+  it('shows the colors and the tags as two tables named by their headings', async () => {
+    const { body } = await open();
+    const tables = Array.from(body.querySelectorAll<HTMLElement>('[role="dialog"] p-table table'));
+    expect(tables.map((t) => body.querySelector(`#${t.getAttribute('aria-labelledby')}`)!.textContent!.trim())).toEqual(['Renkler', 'Etiketler']);
+    expect(Array.from(tables[0].querySelectorAll('thead th')).map((th) => th.textContent!.trim())).toEqual(['Ad', 'Ton', 'Sıra', 'Sil']);
+    expect(Array.from(tables[1].querySelectorAll('thead th')).map((th) => th.textContent!.trim())).toEqual(['Ad', 'Kayıt', 'Sil']);
+  });
+
+  it('keeps what is being typed in one row while another row is saved and the catalog reloads', async () => {
+    const { fixture, nameField } = await open();
+    const other = nameField('Yapılacak');
+    other.value = 'Yarın';
+
+    rename(nameField('Önemli'), 'Acil');
+    await answer(fixture, 'PUT', '/api/organizer/colors/onemli', { id: 'onemli', name: 'Acil', tone: 'red' }, {
+      ...CATALOG,
+      colors: [{ id: 'onemli', name: 'Acil', tone: 'red' }, ...CATALOG.colors.slice(1)],
+    });
+
+    expect(nameField('Yapılacak')).toBe(other);
+    expect(other.value).toBe('Yarın');
+  });
+
+  it('says when it is gone, so the opener can take focus back', async () => {
+    const { fixture } = await open();
+    const closed = vi.fn();
+    fixture.debugElement.children[0].componentInstance.closed.subscribe(closed);
+
+    document.body.querySelector<HTMLElement>('.p-dialog-close-button')!.click();
+    await settle(fixture);
+    await settle(fixture);
+
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 
   it('shows how many recordings use each tag', async () => {
