@@ -1,7 +1,7 @@
 import { convertToParamMap } from '@angular/router';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
 import { summary } from '../../testing/fixtures';
-import { applyQuery, EMPTY_QUERY, isFiltered, ListQuery, parseQuery, toQueryParams } from './list-query';
+import { applyQuery, EMPTY_QUERY, isFiltered, ListQuery, parsePage, parseQuery, toPageParams, toQueryParams } from './list-query';
 
 const CATALOG: OrganizerCatalog = {
   colors: [
@@ -169,6 +169,7 @@ describe('applyQuery', () => {
         rec(5, { name: 'Ankara' }),
       ];
       expect(run({ sort: 'isim' }, items)).toEqual(['5', '4', '3', '1', '2']);
+      expect(run({ sort: 'isim-ters' }, items)).toEqual(['2', '1', '3', '4', '5']);
     });
   });
 });
@@ -253,5 +254,45 @@ describe('parseQuery / toQueryParams', () => {
 
   it('does not write whitespace-only search text', () => {
     expect(toQueryParams(query({ q: '   ' }))['q']).toBeNull();
+  });
+});
+
+describe('parsePage / toPageParams', () => {
+  const LIST = [10, 25, 50];
+
+  it('starts on the first page with the first row count', () => {
+    expect(parsePage(convertToParamMap({}), LIST)).toEqual({ page: 1, rows: 10 });
+  });
+
+  it('reads the page and a row count that is on offer', () => {
+    expect(parsePage(convertToParamMap({ sayfa: '3', satir: '25' }), LIST)).toEqual({ page: 3, rows: 25 });
+  });
+
+  it('falls back for a page that is not a positive whole number, and for a row count that is not on offer', () => {
+    for (const sayfa of ['0', '-2', '1.5', 'abc', '']) expect(parsePage(convertToParamMap({ sayfa }), LIST).page).toBe(1);
+    expect(parsePage(convertToParamMap({ satir: '7' }), LIST).rows).toBe(10);
+    expect(parsePage(convertToParamMap({ satir: '25' }), [5]).rows).toBe(5);
+  });
+
+  it('leaves the first page and the first row count out of the URL', () => {
+    expect(toPageParams({ page: 1, rows: 10 }, LIST)).toEqual({ sayfa: null, satir: null });
+    expect(toPageParams({ page: 2, rows: 50 }, LIST)).toEqual({ sayfa: '2', satir: '50' });
+  });
+
+  it('can default to a size that is not the first on offer', () => {
+    const sizes = [5, 10, 25, 50];
+    expect(parsePage(convertToParamMap({}), sizes, 10).rows).toBe(10);
+    expect(parsePage(convertToParamMap({ satir: '5' }), sizes, 10).rows).toBe(5);
+    expect(toPageParams({ page: 1, rows: 10 }, sizes, 10)).toEqual({ sayfa: null, satir: null });
+    expect(toPageParams({ page: 1, rows: 5 }, sizes, 10)).toEqual({ sayfa: null, satir: '5' });
+  });
+
+  it('round-trips', () => {
+    const page = { page: 4, rows: 25 };
+    expect(parsePage(convertToParamMap(toPageParams(page, LIST)), LIST)).toEqual(page);
+  });
+
+  it('reads a descending name sort from the URL', () => {
+    expect(parseQuery(convertToParamMap({ sira: 'isim-ters' })).sort).toBe('isim-ters');
   });
 });

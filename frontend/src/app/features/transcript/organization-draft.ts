@@ -3,6 +3,7 @@ import { DestroyRef, effect, inject, Injectable, signal, untracked } from '@angu
 import { OrganizationUpdate, TranscriptSummary } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { OrganizationEvents } from '@core/organizer/organization-events';
 import { lastValueFrom } from 'rxjs';
 
 const NOTE_DEBOUNCE_MS = 800;
@@ -18,6 +19,7 @@ export type OrganizationSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'e
 export class OrganizationDraft {
   private readonly api = inject(TranscriptsApi);
   private readonly catalog = inject(OrganizerCatalogStore);
+  private readonly events = inject(OrganizationEvents);
 
   private id = '';
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -149,6 +151,8 @@ export class OrganizationDraft {
     } finally {
       this.saving = false;
     }
+    // Even after the page is left: a list opened meanwhile has to pick the change up.
+    if (ok) this.events.notifySaved();
 
     if (this.destroyed) return;
     if (id !== this.id) {

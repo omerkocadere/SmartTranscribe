@@ -1,0 +1,849 @@
+import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, DestroyRef, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import {
+  BulkDeleteResult,
+  BulkOrganizeRequest,
+  BulkOrganizeResult,
+  isInProgress,
+  JobStatus,
+  OrganizerTag,
+  STATUS_LABELS,
+  TranscriptSummary,
+} from '@core/api/models';
+import { TranscriptsApi } from '@core/api/transcripts-api';
+import { formatClock } from '@core/format/time';
+import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { OrganizationEvents } from '@core/organizer/organization-events';
+import { TONES } from '@core/organizer/tones';
+import { UndoService } from '@core/organizer/undo';
+import { rememberFocus } from '@core/ui/focus-return';
+import { ConfirmationService, MessageService, SortMeta } from 'primeng/api';
+import { Button } from 'primeng/button';
+import { Checkbox } from 'primeng/checkbox';
+import { Listbox } from 'primeng/listbox';
+import { Popover } from 'primeng/popover';
+import { Table, TableModule, TablePageEvent } from 'primeng/table';
+import { Tag } from 'primeng/tag';
+import { lastValueFrom } from 'rxjs';
+import { BulkBar } from '../home/bulk-bar';
+import { ColorMenu } from '../home/color-menu';
+import { applyQuery, EMPTY_QUERY, isFiltered, ListPage, ListQuery, parsePage, parseQuery, SortKey, toPageParams, toQueryParams } from '../home/list-query';
+import { Selection } from '../home/selection';
+import { ManageDialog } from '../organizer/manage-dialog';
+import { colorFilterValue, colorOptions, tagFilterValue, tagOptions, withColorFilter, withTagFilter } from './filter-options';
+import { hasOpenOverlay } from './open-overlay';
+import { ListReturn } from './list-return';
+import { SearchField } from './search-field';
+
+const POLL_MS = 2000;
+const ERROR_RETRY_MS = 5000;
+/** Page sizes on offer on both pages; the first is the default. */
+const PAGE_SIZES: readonly number[] = [25, 50];
+/** Controls inside a row that do their own thing: a click on them does not open the recording. */
+const ROW_CONTROLS = 'a, button, input, label, p-checkbox, p-button, [role="button"], [role="checkbox"]';
+
+type TagSeverity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
+
+const SEVERITY: Record<JobStatus, TagSeverity> = {
+  queued: 'secondary',
+  converting: 'info',
+  transcribing: 'info',
+  ready: 'success',
+  failed: 'danger',
+};
+
+/** The orders behind the sortable headers, as the table's field and direction (1 ascending, -1 descending). */
+const SORT_COLUMNS: Record<SortKey, SortMeta> = {
+  yeni: { field: 'createdAt', order: -1 },
+  eski: { field: 'createdAt', order: 1 },
+  isim: { field: 'name', order: 1 },
+  'isim-ters': { field: 'name', order: -1 },
+  // Kept for addresses that still carry it; no header sorts by color, so none shows as sorted.
+  renk: { field: 'colorId', order: 1 },
+};
+
+/** One table row: the recording plus what its cells show. */
+interface Row {
+  item: TranscriptSummary;
+  /** Null for no color, or one that is no longer in the catalog. */
+  color: { id: string; name: string; hex: string } | null;
+  /** In the order the recording carries them; tags that were deleted are skipped. */
+  tags: OrganizerTag[];
+  duration: string | null;
+  statusText: string;
+  severity: TagSeverity;
+  inProgress: boolean;
+  selected: boolean;
+}
+
+/**
+ * The recordings as a PrimeNG table: column filters for color and tags, sortable name and date, paging, selection with bulk
+ * actions. Filter, search, sort and page live in the URL (`?renk=&etiket=&q=&sira=&sayfa=&satir=`), so a reload, a shared
+ * link or coming back from a recording shows the same list.
+ *
+ * The table runs in lazy mode: it only shows the page it is given. Filtering and sorting stay with `applyQuery`, whose
+ * semantics (colors "or", tags "and", "Renksiz"/"Etiketsiz", Turkish search) PrimeNG's own filters cannot express.
+ * Selection is by id with our own checkboxes (`Selection`): PrimeNG's header checkbox has no "some" state, covers only the
+ * page in lazy mode and has no Shift range.
+ */
+@Component({
+  selector: 'app-recordings-table',
+  imports: [RouterLink, DatePipe, FormsModule, TableModule, Button, Checkbox, Listbox, Popover, Tag, SearchField, ColorMenu, BulkBar, ManageDialog],
+  host: {
+    class: 'block',
+    // Room under the last row for the bulk bar, which is stuck to the bottom of the screen.
+    '[class.pb-24]': 'selectedItems().length > 0',
+    '(document:keydown.escape)': 'onEscape($event)',
+  },
+  template: `
+    @if (list.isLoading() && !list.hasValue()) {
+      <p class="text-sm text-surface-400">Yükleniyor…</p>
+    } @else if (list.error()) {
+      <p class="text-sm text-red-300">Liste alınamadı. Uygulama çalışıyor mu?</p>
+    } @else if (!items().length) {
+      <p class="rounded-2xl border border-surface-800 px-6 py-10 text-center text-surface-400">{{ emptyText() }}</p>
+    } @else {
+      <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <app-search-field [query]="query()" (queryChange)="setQuery($event)" />
+        @if (filtered()) {
+          <span class="font-mono text-xs text-surface-400" aria-live="polite">{{ items().length }} kayıttan {{ shown().length }} tanesi gösteriliyor</span>
+          @if (shown().length) {
+            <p-button label="Filtreleri temizle" size="small" [link]="true" (onClick)="clearFilters()" />
+          }
+        }
+        <p-button class="ml-auto" label="Renkleri ve etiketleri yönet" severity="secondary" size="small" [link]="true" [pt]="dialogButtonPt" (onClick)="openManage()" />
+      </div>
+
+      <p-table
+        [value]="rows()"
+        [lazy]="true"
+        [paginator]="true"
+        [rows]="page().rows"
+        [first]="first()"
+        [totalRecords]="shown().length"
+        [rowsPerPageOptions]="pageSizeOptions"
+        [showCurrentPageReport]="true"
+        currentPageReportTemplate="{first}–{last} / {totalRecords}"
+        size="small"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': compact() ? '42rem' : '48rem' }"
+        [pt]="tablePt()"
+        (onSort)="onSort($event)"
+        (onPage)="onPage($event)"
+      >
+        <ng-template #header>
+          <tr>
+            <th class="w-10">
+              <p-checkbox
+                data-select-all
+                ariaLabel="Tümünü seç"
+                [binary]="true"
+                [ngModel]="allState() === 'all'"
+                [indeterminate]="allState() === 'some'"
+                [pt]="selectAllPt()"
+                (onChange)="toggleAll()"
+              />
+            </th>
+            <th>
+              <span class="flex items-center gap-1">
+                Renk
+                <p-column-filter
+                  field="colorId"
+                  display="menu"
+                  [showMatchModes]="false"
+                  [showOperator]="false"
+                  [showAddButton]="false"
+                  [showClearButton]="false"
+                  [showApplyButton]="false"
+                  [pt]="colorFilterPt()"
+                >
+                  <ng-template #filtericon>
+                    <i data-filter-icon [class]="colorFilter().length ? 'pi pi-filter-fill text-primary' : 'pi pi-filter'" aria-hidden="true"></i>
+                  </ng-template>
+                  <ng-template #filter>
+                    <p-listbox
+                      class="block w-60 max-w-full"
+                      ariaLabel="Renk"
+                      optionLabel="label"
+                      optionValue="value"
+                      [options]="colorOptions()"
+                      [multiple]="true"
+                      [checkmark]="true"
+                      [highlightOnSelect]="false"
+                      [metaKeySelection]="false"
+                      [showToggleAll]="false"
+                      [ngModel]="colorFilter()"
+                      (onChange)="pickColors($event.value)"
+                    >
+                      <ng-template #item let-option>
+                        <span class="flex min-w-0 flex-1 items-center gap-2">
+                          @if (option.hex) {
+                            <span class="size-3 shrink-0 rounded-full" [style.background]="option.hex" aria-hidden="true"></span>
+                          }
+                          <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
+                          <span class="font-mono text-xs text-surface-400">{{ option.count }}</span>
+                        </span>
+                      </ng-template>
+                    </p-listbox>
+                  </ng-template>
+                </p-column-filter>
+              </span>
+            </th>
+            <th pSortableColumn="name">
+              <span class="flex items-center gap-2">Ad <p-sort-icon field="name" /></span>
+            </th>
+            <th>
+              <span class="flex items-center gap-1">
+                Etiketler
+                <p-column-filter
+                  field="tagIds"
+                  display="menu"
+                  [showMatchModes]="false"
+                  [showOperator]="false"
+                  [showAddButton]="false"
+                  [showClearButton]="false"
+                  [showApplyButton]="false"
+                  [pt]="tagFilterPt()"
+                >
+                  <ng-template #filtericon>
+                    <i data-filter-icon [class]="tagFilter().length ? 'pi pi-filter-fill text-primary' : 'pi pi-filter'" aria-hidden="true"></i>
+                  </ng-template>
+                  <ng-template #filter>
+                    <p-listbox
+                      class="block w-64 max-w-full"
+                      ariaLabel="Etiket"
+                      optionLabel="label"
+                      optionValue="value"
+                      scrollHeight="16rem"
+                      filterPlaceHolder="Etiket ara"
+                      [filter]="tagOptions().length > 8"
+                      [options]="tagOptions()"
+                      [multiple]="true"
+                      [checkmark]="true"
+                      [highlightOnSelect]="false"
+                      [metaKeySelection]="false"
+                      [showToggleAll]="false"
+                      [ngModel]="tagFilter()"
+                      (onChange)="pickTags($event.value)"
+                    >
+                      <ng-template #item let-option>
+                        <span class="flex min-w-0 flex-1 items-center gap-2">
+                          <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
+                          <span class="font-mono text-xs text-surface-400">{{ option.count }}</span>
+                        </span>
+                      </ng-template>
+                    </p-listbox>
+                  </ng-template>
+                </p-column-filter>
+              </span>
+            </th>
+            <th pSortableColumn="createdAt">
+              <span class="flex items-center gap-2">Tarih <p-sort-icon field="createdAt" /></span>
+            </th>
+            @if (!compact()) {
+              <th>Süre</th>
+            }
+            <th>Not</th>
+            <th>Durum</th>
+            <th><span class="sr-only">Sil</span></th>
+          </tr>
+        </ng-template>
+
+        <ng-template #body let-row>
+          <!-- The whole row opens the recording: a click anywhere but on its controls, or Enter while the row has focus.
+               No role="link" on it: the row stays a table row for assistive technology. -->
+          <tr
+            tabindex="0"
+            [attr.data-id]="row.item.id"
+            [attr.data-selected]="row.selected ? '' : null"
+            class="cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary data-selected:bg-primary/10!"
+            (click)="openRow($event, row.item.id)"
+            (keydown.enter)="openRowFromKeyboard($event, row.item.id)"
+          >
+            <!-- The row's color: a 4 px stripe along its left edge, the full height of the row. -->
+            <td data-color-line [style.box-shadow]="row.color ? 'inset 4px 0 0 ' + row.color.hex : null">
+              <p-checkbox
+                [binary]="true"
+                [ngModel]="row.selected"
+                [ariaLabel]="row.item.name + ' kaydını seç'"
+                (mousedown)="$event.shiftKey && $event.preventDefault()"
+                (click)="toggleRow(row.item.id, $event.shiftKey)"
+              />
+            </td>
+            <td>
+              <p-button
+                severity="secondary"
+                size="small"
+                [text]="true"
+                [pt]="dialogButtonPt"
+                [ariaLabel]="'Rengi değiştir: ' + (row.color?.name ?? 'Renk yok')"
+                (onClick)="colorMenu.toggle($event)"
+              >
+                @if (row.color; as c) {
+                  <span class="size-2 shrink-0 rounded-full" [style.background]="c.hex" aria-hidden="true"></span>
+                  <span data-color-name class="max-w-28 truncate" [style.color]="c.hex">{{ c.name }}</span>
+                } @else {
+                  <span class="text-surface-400" aria-hidden="true">—</span>
+                }
+              </p-button>
+              <app-color-menu #colorMenu [current]="row.color?.id ?? null" (pick)="setColor([row.item.id], $event)" />
+            </td>
+            <!-- Plain text: the row is what opens the recording. The hidden hint tells keyboard and screen reader users how. -->
+            <td class="max-w-72">
+              <span data-name class="block truncate font-medium text-surface-0">{{ row.item.name }}</span>
+              <span class="sr-only"> — açmak için Enter</span>
+            </td>
+            <td>
+              @if (row.tags.length) {
+                <span class="flex flex-wrap gap-1">
+                  @for (tag of row.tags; track tag.id) {
+                    <p-tag data-tag severity="secondary" [value]="tag.name"><span aria-hidden="true">#</span></p-tag>
+                  }
+                </span>
+              }
+            </td>
+            <td class="font-mono text-xs whitespace-nowrap text-surface-300">{{ row.item.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
+            @if (!compact()) {
+              <td class="font-mono text-xs text-surface-300">{{ row.duration ?? '—' }}</td>
+            }
+            <td>
+              @if (row.item.note) {
+                <!-- A button, not a hover tooltip: it has to work from the keyboard and on touch screens. -->
+                <p-button
+                  icon="pi pi-comment"
+                  severity="secondary"
+                  size="small"
+                  [text]="true"
+                  [rounded]="true"
+                  [pt]="dialogButtonPt"
+                  [ariaLabel]="'Not: ' + row.item.name"
+                  (onClick)="toggleNote(notePopover, $event)"
+                />
+                <p-popover #notePopover [ariaLabel]="row.item.name + ' notu'" (onHide)="noteClosed(notePopover)">
+                  <div class="flex w-72 max-w-full flex-col gap-3">
+                    <p data-note class="text-sm break-words whitespace-pre-line text-surface-100">{{ row.item.note }}</p>
+                    <!-- The popover moves focus to its [autofocus] element, so keyboard users land inside it. -->
+                    <a autofocus [routerLink]="['/t', row.item.id]" class="self-start rounded text-sm text-primary underline underline-offset-4">Düzenle</a>
+                  </div>
+                </p-popover>
+              }
+            </td>
+            <td><p-tag [value]="row.statusText" [severity]="row.severity" [rounded]="true" /></td>
+            <td class="text-right">
+              <p-button
+                icon="pi pi-trash"
+                severity="secondary"
+                size="small"
+                [text]="true"
+                [rounded]="true"
+                [disabled]="row.inProgress"
+                [ariaLabel]="row.item.name + ' dökümünü sil'"
+                (onClick)="confirmDelete(row.item)"
+              />
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template #emptymessage>
+          <tr>
+            <td [attr.colspan]="columnCount()">
+              <div class="flex flex-col items-center gap-2 py-8 text-center">
+                <p class="text-surface-400">Bu filtreyle kayıt yok</p>
+                <p-button label="Filtreleri temizle" size="small" [link]="true" (onClick)="clearFilters()" />
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    }
+
+    <!-- Always in the page, so a change of the count is announced. -->
+    <p class="sr-only" role="status">{{ selectedItems().length ? selectedItems().length + ' kayıt seçili' : '' }}</p>
+    @if (selectedItems().length) {
+      <app-bulk-bar
+        [items]="selectedItems()"
+        [hiddenCount]="hiddenCount()"
+        (colorChange)="setColor(selectedIds(), $event)"
+        (tagAdd)="changeTag($event, true)"
+        (tagRemove)="changeTag($event, false)"
+        (tagCreate)="createTag($event)"
+        (remove)="confirmBulkDelete()"
+        (clear)="clearSelection()"
+      />
+    }
+
+    <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" (closed)="manageClosed()" />
+  `,
+})
+export class RecordingsTable {
+  private readonly api = inject(TranscriptsApi);
+  private readonly confirm = inject(ConfirmationService);
+  private readonly messages = inject(MessageService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly catalogStore = inject(OrganizerCatalogStore);
+  private readonly undo = inject(UndoService);
+  private readonly listReturn = inject(ListReturn);
+  private readonly params = toSignal(this.route.queryParamMap, { requireSync: true });
+
+  /** The home page's narrower version: no duration column. */
+  readonly compact = input(false);
+  /** Id of the heading that names the table. */
+  readonly labelledBy = input<string>();
+  /** What to say when there is no recording at all. */
+  readonly emptyText = input('Henüz döküm yok.');
+
+  protected readonly list = rxResource({ stream: () => this.api.list() });
+  protected readonly items = computed<TranscriptSummary[]>(() => (this.list.hasValue() ? this.list.value() : []));
+
+  protected readonly query = computed(() => parseQuery(this.params()));
+  /** PrimeNG wants a mutable array. */
+  protected readonly pageSizeOptions = [...PAGE_SIZES];
+  /** The page and page size in the URL; the page may be past the end, see `first`. */
+  protected readonly page = computed(() => parsePage(this.params(), PAGE_SIZES));
+  protected readonly shown = computed(() => applyQuery(this.items(), this.query(), this.catalogStore.catalog()));
+  protected readonly filtered = computed(() => isFiltered(this.query(), this.catalogStore.catalog()));
+  /** Index of the first row shown. A page past the end (after a filter or a delete) shows the last one. */
+  protected readonly first = computed(() => {
+    const { page, rows } = this.page();
+    const last = Math.max(1, Math.ceil(this.shown().length / rows));
+    return (Math.min(page, last) - 1) * rows;
+  });
+
+  protected readonly colorOptions = computed(() => colorOptions(this.items(), this.catalogStore.catalog()));
+  protected readonly tagOptions = computed(() => tagOptions(this.items(), this.catalogStore.catalog()));
+  protected readonly colorFilter = computed(() => colorFilterValue(this.query(), this.catalogStore.catalog()));
+  protected readonly tagFilter = computed(() => tagFilterValue(this.query(), this.catalogStore.catalog()));
+
+  protected readonly selection = new Selection();
+  /** Every selected recording that is in the list, hidden by the filter or on another page: the bulk actions apply to all of them. */
+  protected readonly selectedItems = computed(() => {
+    const ids = this.selection.ids();
+    return this.items().filter((t) => ids.has(t.id));
+  });
+  protected readonly selectedIds = computed(() => this.selectedItems().map((t) => t.id));
+  private readonly shownIds = computed(() => this.shown().map((t) => t.id));
+  /** "Tümünü seç" covers what the filter shows, on every page. */
+  protected readonly allState = computed(() => this.selection.state(this.shownIds()));
+  protected readonly hiddenCount = computed(() => {
+    const visible = new Set(this.shownIds());
+    return this.selectedItems().filter((t) => !visible.has(t.id)).length;
+  });
+
+  protected readonly rows = computed<Row[]>(() => {
+    const catalog = this.catalogStore.catalog();
+    const selected = this.selection.ids();
+    const first = this.first();
+    return this.shown()
+      .slice(first, first + this.page().rows)
+      .map((item) => {
+        const color = item.colorId === null ? undefined : catalog.colors.find((c) => c.id === item.colorId);
+        const { status, partsTotal, partsDone, durationSeconds } = item;
+        return {
+          item,
+          color: color ? { id: color.id, name: color.name, hex: TONES[color.tone].hex } : null,
+          tags: item.tagIds.flatMap((id) => catalog.tags.find((t) => t.id === id) ?? []),
+          duration: durationSeconds === null ? null : formatClock(durationSeconds * 1000),
+          statusText: status === 'transcribing' && partsTotal > 1 ? `${STATUS_LABELS[status]} ${partsDone}/${partsTotal}` : STATUS_LABELS[status],
+          severity: SEVERITY[status],
+          inProgress: isInProgress(status),
+          selected: selected.has(item.id),
+        };
+      });
+  });
+
+  protected readonly columnCount = computed(() => (this.compact() ? 8 : 9));
+  protected readonly tablePt = computed(() => ({ table: { 'aria-labelledby': this.labelledBy() ?? null } }));
+  /** The filter funnel and its menu are named after the column; PrimeNG's own label is the same for every column. */
+  protected readonly colorFilterPt = computed(() => this.filterPt('Renk', this.colorFilter().length));
+  protected readonly tagFilterPt = computed(() => this.filterPt('Etiket', this.tagFilter().length));
+  /** PrimeNG's button has no input for it: these open a popover or a dialog. */
+  protected readonly dialogButtonPt = { root: { 'aria-haspopup': 'dialog' } };
+  /** PrimeNG draws the dash itself; the input's own `indeterminate` is what tells assistive technology it is "mixed". */
+  protected readonly selectAllPt = computed(() => ({ input: { indeterminate: this.allState() === 'some' } }));
+
+  /** The manage dialog is open. */
+  protected readonly managing = signal(false);
+  private readonly table = viewChild(Table);
+
+  /** A bulk request that comes back after the list was left must not offer an undo of a page that is gone. */
+  private destroyed = false;
+  /** A tag change is on its way: the menu still shows the old state, so another click on it would mean the wrong thing. */
+  private tagging = false;
+  /** Where focus goes back to when the manage dialog closes. */
+  private restoreManageFocus: (() => void) | null = null;
+  /** The popover forgets its trigger before it reports closing, so the table remembers it to hand focus back. */
+  private noteTrigger: HTMLElement | null = null;
+
+  constructor() {
+    // The list still works without colors and tags, so a failed load is not an error here; the catalog is empty until it succeeds.
+    this.catalogStore.load().catch(() => undefined);
+
+    // The offer's undo belongs to this list (it reloads it); left behind, it would reappear on the next visit.
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      this.undo.dismiss();
+    });
+
+    // What is gone from the list (deleted elsewhere) leaves the selection. A failed load has no list to compare with.
+    effect(() => {
+      if (!this.list.hasValue()) return;
+      const ids = this.items().map((t) => t.id);
+      untracked(() => this.selection.retain(ids));
+    });
+
+    // Keep refreshing only while something is still being processed.
+    effect((onCleanup) => {
+      // Also retry after an error, e.g. while the backend restarts.
+      const failed = !!this.list.error();
+      if (!failed && !this.items().some((t) => isInProgress(t.status))) return;
+      const handle = setTimeout(() => this.list.reload(), failed ? ERROR_RETRY_MS : POLL_MS);
+      onCleanup(() => clearTimeout(handle));
+    });
+
+    // A color, tag or note saved on a recording page after this list loaded (the page's last save can finish late).
+    const events = inject(OrganizationEvents);
+    let seen = events.saved();
+    effect(() => {
+      const saved = events.saved();
+      if (saved === seen) return;
+      seen = saved;
+      untracked(() => this.list.reload());
+    });
+
+    // The recording page leads back to this very list: filters, search, sort and page included.
+    effect(() => {
+      const params = this.params();
+      untracked(() => {
+        const queryParams = Object.fromEntries(params.keys.map((key) => [key, params.get(key)]));
+        this.listReturn.remember(this.router.serializeUrl(this.router.createUrlTree([], { relativeTo: this.route, queryParams })));
+      });
+    });
+
+    // The sort comes from the URL. Set on the table directly (PrimeNG's own way to sort without sorting): binding it as an input
+    // makes a lazy table announce every step of an outside change as a sort of its own.
+    effect(() => {
+      const table = this.table();
+      const meta = SORT_COLUMNS[this.query().sort];
+      if (!table) return;
+      untracked(() => {
+        if (table.sortField === meta.field && table.sortOrder === meta.order) return;
+        table.sortField = meta.field;
+        table.sortOrder = meta.order;
+        table.tableService.onSort(meta);
+      });
+    });
+  }
+
+  /** Filter, search or sort changed: back to the first page, the page size stays. */
+  protected setQuery(query: ListQuery): void {
+    this.navigate(query, { page: 1, rows: this.page().rows });
+  }
+
+  /** Clears filters and search; the chosen sort stays. */
+  protected clearFilters(): void {
+    this.setQuery({ ...EMPTY_QUERY, sort: this.query().sort });
+  }
+
+  protected pickColors(picked: string[]): void {
+    this.setQuery(withColorFilter(this.query(), picked));
+  }
+
+  protected pickTags(picked: string[]): void {
+    this.setQuery(withTagFilter(this.query(), this.tagFilter(), picked));
+  }
+
+  /** A click on a sortable header. */
+  protected onSort(meta: SortMeta): void {
+    const sort = (Object.keys(SORT_COLUMNS) as SortKey[]).find((k) => SORT_COLUMNS[k].field === meta.field && SORT_COLUMNS[k].order === meta.order);
+    if (sort) this.setQuery({ ...this.query(), sort });
+  }
+
+  protected onPage(event: TablePageEvent): void {
+    const rows = event.rows;
+    this.navigate(this.query(), { page: Math.floor(event.first / rows) + 1, rows });
+  }
+
+  private navigate(query: ListQuery, page: ListPage): void {
+    const queryParams = { ...toQueryParams(query), ...toPageParams(page, PAGE_SIZES) };
+    const current = { ...toQueryParams(this.query()), ...toPageParams(this.page(), PAGE_SIZES) };
+    if (JSON.stringify(queryParams) === JSON.stringify(current)) return;
+    // replaceUrl: typing in the search box or paging must not fill the browser history.
+    void this.router.navigate([], { relativeTo: this.route, queryParams, replaceUrl: true });
+  }
+
+  protected openManage(): void {
+    this.restoreManageFocus = rememberFocus();
+    this.managing.set(true);
+  }
+
+  /** Colors and tags changed in the dialog show on the rows once it is closed. */
+  protected setManaging(open: boolean): void {
+    this.managing.set(open);
+    if (!open) this.list.reload();
+  }
+
+  /** PrimeNG's dialog does not hand focus back; the button that opened it gets it. */
+  protected manageClosed(): void {
+    this.restoreManageFocus?.();
+    this.restoreManageFocus = null;
+  }
+
+  protected confirmDelete(item: TranscriptSummary): void {
+    const restoreFocus = rememberFocus();
+    this.confirm.confirm({
+      header: 'Döküm silinsin mi?',
+      message: `"${item.name}" ve ses kaydı kalıcı olarak silinecek.`,
+      icon: 'pi pi-trash',
+      acceptLabel: 'Sil',
+      rejectLabel: 'Vazgeç',
+      acceptButtonProps: { severity: 'danger' },
+      rejectButtonProps: { severity: 'secondary', text: true },
+      accept: async () => {
+        try {
+          await lastValueFrom(this.api.delete(item.id));
+        } catch {
+          this.messages.add({ severity: 'error', summary: 'Silinemedi', detail: 'Döküm silinemedi; işleniyor olabilir.' });
+          restoreFocus();
+          return;
+        }
+        this.list.reload();
+        // Its row, and the button that had focus, are going away: "Tümünü seç" heads the same table.
+        this.focusSelectAll();
+      },
+      reject: () => restoreFocus(),
+    });
+  }
+
+  /**
+   * A click on the row opens the recording, unless it was meant for a control in the row (checkbox, color, note, delete)
+   * or it ends a text selection.
+   */
+  protected openRow(event: MouseEvent, id: string): void {
+    if (event.target instanceof Element && event.target.closest(ROW_CONTROLS)) return;
+    const selection = document.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim()) return;
+    void this.router.navigate(['/t', id]);
+  }
+
+  /** Enter on the row itself; Enter on a control inside it is that control's. */
+  protected openRowFromKeyboard(event: Event, id: string): void {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    void this.router.navigate(['/t', id]);
+  }
+
+  protected toggleRow(id: string, shift: boolean): void {
+    this.selection.toggle(id, { range: shift, ordered: this.shownIds() });
+  }
+
+  /** Selects the filtered recordings, or unselects them when they all are; the hidden ones are not touched. */
+  protected toggleAll(): void {
+    this.selection.setAll(this.shownIds(), this.allState() !== 'all');
+  }
+
+  /** Focus goes to "Tümünü seç": the bar, where it was, is gone. */
+  protected clearSelection(): void {
+    this.selection.clear();
+    this.focusSelectAll();
+  }
+
+  /** Escape lets go of the selection, unless it belongs to something else: an open menu or dialog, or a text field. */
+  protected onEscape(event: Event): void {
+    if (!this.selectedItems().length) return;
+    if (event.target instanceof Element && event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
+    // This runs before the menu's own handler closes it, so an open one is still in the page.
+    if (hasOpenOverlay()) return;
+    // Focus may be in the bar, which goes away with the selection.
+    this.clearSelection();
+  }
+
+  protected toggleNote(popover: Popover, event: Event): void {
+    this.noteTrigger = event.currentTarget as HTMLElement;
+    popover.toggle(event);
+  }
+
+  /** Closing with Escape leaves focus inside a popover that is about to vanish; put it back on the note button. A click elsewhere keeps its own focus. */
+  protected noteClosed(popover: Popover): void {
+    const active = document.activeElement;
+    if (!active || active === document.body || popover.container?.contains(active)) this.noteTrigger?.focus();
+  }
+
+  /**
+   * Gives these recordings the color (null removes it) with one request, then offers to undo it.
+   * Recordings that already have it are left out. Also used by the bulk bar.
+   */
+  protected async setColor(ids: string[], colorId: string | null): Promise<void> {
+    const byId = new Map(this.items().map((t) => [t.id, t]));
+    const before = new Map<string, string | null>();
+    for (const id of new Set(ids)) {
+      const item = byId.get(id);
+      if (!item) continue;
+      const previous = this.shownColorId(item);
+      if (previous !== colorId) before.set(id, previous);
+    }
+    if (!before.size) return;
+
+    const updated = await this.organize(this.colorRequest([...before.keys()], colorId), 'Renk değiştirilemedi.');
+    if (!updated?.length) return;
+
+    const name = colorId === null ? null : this.catalogStore.colorById(colorId)?.name;
+    const message = name == null ? `${updated.length} kayıtta renk kaldırıldı` : `${updated.length} kayıtta renk ‘${name}’ oldu`;
+    const restore = new Map(updated.map((id) => [id, before.get(id) ?? null]));
+    this.offerUndo(message, () => this.restoreColors(restore));
+  }
+
+  /** Adds the tag to the selected recordings that lack it, or removes it from those that have it, with one request. */
+  protected async changeTag(tagId: string, add: boolean): Promise<void> {
+    const tag = this.catalogStore.tagById(tagId);
+    const ids = this.selectedItems()
+      .filter((t) => t.tagIds.includes(tagId) !== add)
+      .map((t) => t.id);
+    if (!tag || !ids.length || this.tagging) return;
+
+    this.tagging = true;
+    let updated: string[] | null;
+    try {
+      updated = await this.organize(this.tagRequest(ids, tagId, add), 'Etiket değiştirilemedi.');
+    } finally {
+      this.tagging = false;
+    }
+    if (!updated?.length) return;
+
+    const message = add ? `${updated.length} kayda ‘${tag.name}’ etiketi eklendi` : `${updated.length} kayıttan ‘${tag.name}’ etiketi çıkarıldı`;
+    // Only what was changed goes back; the rest was never different.
+    this.offerUndo(message, () => this.restoreTags(updated, tagId, !add));
+  }
+
+  /** The name was typed in the tag menu: create it, then add it to the selection. */
+  protected async createTag(name: string): Promise<void> {
+    let tag: OrganizerTag;
+    try {
+      tag = await this.catalogStore.createTag(name);
+    } catch (error) {
+      // A refusal arrives as a plain Error with the server's Turkish message; a failed refresh after the tag was created
+      // arrives as the raw HTTP error. The tag exists then, so saying it could not be created would be wrong.
+      const refused = error instanceof Error && !(error instanceof HttpErrorResponse);
+      this.messages.add(
+        refused
+          ? { severity: 'error', summary: 'Etiket oluşturulamadı', detail: error.message }
+          : { severity: 'warn', summary: 'Etiket oluşturuldu', detail: 'Etiket oluşturuldu, ancak liste yenilenemedi.' },
+      );
+      return;
+    }
+    await this.changeTag(tag.id, true);
+  }
+
+  protected confirmBulkDelete(): void {
+    const ids = this.selectedIds();
+    if (!ids.length) return;
+    const restoreFocus = rememberFocus();
+    this.confirm.confirm({
+      header: 'Kayıtlar silinsin mi?',
+      message: `${ids.length} kayıt ve ses dosyaları kalıcı olarak silinecek.`,
+      icon: 'pi pi-trash',
+      acceptLabel: 'Sil',
+      rejectLabel: 'Vazgeç',
+      acceptButtonProps: { severity: 'danger' },
+      rejectButtonProps: { severity: 'secondary', text: true },
+      accept: () => this.deleteAll(ids, restoreFocus),
+      reject: () => restoreFocus(),
+    });
+  }
+
+  private async deleteAll(ids: string[], restoreFocus: () => void): Promise<void> {
+    let result: BulkDeleteResult;
+    try {
+      result = await lastValueFrom(this.api.bulkDelete(ids));
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'Silinemedi', detail: 'Kayıtlar silinemedi; işleniyor olabilir.' });
+      restoreFocus();
+      return;
+    }
+    // Deleting is the one action that ends the selection; the ones that were skipped are not left selected either.
+    // The bar goes with it, so focus moves to "Tümünü seç".
+    this.clearSelection();
+    this.list.reload();
+    this.reportLeftovers('Bazı kayıtlar silinmedi', result, 'silinemedi');
+  }
+
+  private focusSelectAll(): void {
+    const host: HTMLElement | undefined = this.table()?.el.nativeElement;
+    host?.querySelector<HTMLInputElement>('[data-select-all] input')?.focus();
+  }
+
+  /**
+   * Sends one organize request, reloads the list and reports what was not applied.
+   * Resolves with the updated ids, or null when the request itself failed.
+   */
+  private async organize(request: BulkOrganizeRequest, failure: string): Promise<string[] | null> {
+    let result: BulkOrganizeResult;
+    try {
+      result = await lastValueFrom(this.api.bulkOrganize(request));
+    } catch {
+      this.messages.add({ severity: 'error', summary: failure });
+      return null;
+    }
+    this.list.reload();
+    this.reportLeftovers('Bazı kayıtlar değişmedi', result, 'değiştirilemedi');
+    return result.updated;
+  }
+
+  /** What a bulk request left alone, said once per kind. `failedVerb` completes "şu an kullanımda olduğu için …". */
+  private reportLeftovers(summary: string, result: { notFound: string[]; failed: string[]; skipped?: string[] }, failedVerb: string): void {
+    const warn = (detail: string) => this.messages.add({ severity: 'warn', summary, detail });
+    if (result.notFound.length) warn(`${result.notFound.length} kayıt bulunamadı; değişiklik uygulanmadı.`);
+    if (result.skipped?.length) warn(`${result.skipped.length} kayıt işlendiği için silinmedi.`);
+    if (result.failed.length) warn(`${result.failed.length} kayıt şu an kullanımda olduğu için ${failedVerb}; tekrar deneyin.`);
+  }
+
+  private offerUndo(message: string, undo: () => Promise<void>): void {
+    if (!this.destroyed) this.undo.offer(message, undo);
+  }
+
+  /** A color that was deleted is shown as no color, so that is also what an undo has to restore. */
+  private shownColorId(item: TranscriptSummary): string | null {
+    return item.colorId !== null && this.catalogStore.colorById(item.colorId) ? item.colorId : null;
+  }
+
+  /** One request per previous color, however many recordings share it. */
+  private async restoreColors(previous: Map<string, string | null>): Promise<void> {
+    const groups = new Map<string | null, string[]>();
+    for (const [id, colorId] of previous) groups.set(colorId, [...(groups.get(colorId) ?? []), id]);
+    try {
+      await Promise.all([...groups].map(([colorId, ids]) => lastValueFrom(this.api.bulkOrganize(this.colorRequest(ids, colorId)))));
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'Geri alınamadı.' });
+    }
+    this.list.reload();
+  }
+
+  private async restoreTags(ids: string[], tagId: string, add: boolean): Promise<void> {
+    try {
+      await lastValueFrom(this.api.bulkOrganize(this.tagRequest(ids, tagId, add)));
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'Geri alınamadı.' });
+    }
+    this.list.reload();
+  }
+
+  private colorRequest(ids: string[], colorId: string | null): BulkOrganizeRequest {
+    return { ids, setColor: true, colorId, addTagIds: [], removeTagIds: [] };
+  }
+
+  private tagRequest(ids: string[], tagId: string, add: boolean): BulkOrganizeRequest {
+    return { ids, setColor: false, colorId: null, addTagIds: add ? [tagId] : [], removeTagIds: add ? [] : [tagId] };
+  }
+
+  private filterPt(column: string, picked: number) {
+    const name = picked ? `${column} filtresi, ${picked} seçili` : `${column} filtresi`;
+    return {
+      pcColumnFilterButton: { root: { 'aria-label': name } },
+      filterOverlay: { 'aria-label': `${column} filtresi` },
+    };
+  }
+}

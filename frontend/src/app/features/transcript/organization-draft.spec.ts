@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { OrganizationEvents } from '@core/organizer/organization-events';
 import { summary } from '../../testing/fixtures';
 import { OrganizationDraft } from './organization-draft';
 
@@ -106,11 +107,14 @@ describe('OrganizationDraft', () => {
   });
 
   it('a failed save shows the error and tries again after 5000 ms', async () => {
+    const saved = TestBed.inject(OrganizationEvents).saved;
     draft.setNote('x');
     vi.advanceTimersByTime(800);
     http.expectOne(URL).flush(null, { status: 500, statusText: 'Server Error' });
     await vi.advanceTimersByTimeAsync(0);
     expect(draft.saveState()).toBe('error');
+    // Only a save that went through tells the lists.
+    expect(saved()).toBe(0);
     expect(draft.hasUnsavedChanges()).toBe(true);
 
     vi.advanceTimersByTime(4999);
@@ -123,6 +127,7 @@ describe('OrganizationDraft', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(draft.saveState()).toBe('saved');
     expect(draft.hasUnsavedChanges()).toBe(false);
+    expect(saved()).toBe(1);
   });
 
   it('a refused body (400) is not retried: the error stays until the next change sends a new one', async () => {

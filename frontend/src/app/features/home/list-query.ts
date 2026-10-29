@@ -2,7 +2,8 @@ import { ParamMap, Params } from '@angular/router';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
 import { trFold } from '@core/format/tr-fold';
 
-export type SortKey = 'yeni' | 'eski' | 'renk' | 'isim';
+/** `isim-ters` is Z to A: the name column can be sorted both ways from its header. */
+export type SortKey = 'yeni' | 'eski' | 'renk' | 'isim' | 'isim-ters';
 
 /** The list's filter, search and sort. It lives in the URL (`?renk=&etiket=&q=&sira=`) so it survives reloads and can be shared. */
 export interface ListQuery {
@@ -20,7 +21,7 @@ export interface ListQuery {
 
 export const EMPTY_QUERY: ListQuery = { colors: [], noColor: false, tags: [], untagged: false, q: '', sort: 'yeni' };
 
-const SORTS: readonly SortKey[] = ['yeni', 'eski', 'renk', 'isim'];
+const SORTS: readonly SortKey[] = ['yeni', 'eski', 'renk', 'isim', 'isim-ters'];
 
 /** URL token for "no color" / "no tag". */
 const NONE = 'yok';
@@ -92,7 +93,32 @@ export function applyQuery(items: TranscriptSummary[], q: ListQuery, catalog: Or
     eski: (a, b) => createdMs(a) - createdMs(b),
     renk: (a, b) => rank(a) - rank(b) || createdMs(b) - createdMs(a),
     isim: (a, b) => a.name.localeCompare(b.name, 'tr'),
+    'isim-ters': (a, b) => b.name.localeCompare(a.name, 'tr'),
   };
 
   return items.filter(matches).sort(order[q.sort]);
+}
+
+/** Which page of the list is shown (from 1) and how many rows a page has. In the URL as `?sayfa=&satir=`, next to the query. */
+export interface ListPage {
+  page: number;
+  rows: number;
+}
+
+/** `rowOptions` are the page sizes on offer (any other size in the URL is ignored); `defaultRows` is one of them, the first unless given. */
+export function parsePage(params: ParamMap, rowOptions: readonly number[], defaultRows = rowOptions[0]): ListPage {
+  const page = Number(params.get('sayfa'));
+  const rows = Number(params.get('satir'));
+  return {
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+    rows: rowOptions.includes(rows) ? rows : defaultRows,
+  };
+}
+
+/** The first page and the default page size are left out of the URL (`null` removes the key). */
+export function toPageParams(p: ListPage, rowOptions: readonly number[], defaultRows = rowOptions[0]): Params {
+  return {
+    sayfa: p.page > 1 ? String(p.page) : null,
+    satir: p.rows !== defaultRows ? String(p.rows) : null,
+  };
 }

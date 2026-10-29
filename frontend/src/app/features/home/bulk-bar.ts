@@ -21,7 +21,7 @@ const HEIGHT_VAR = '--bulk-bar-h';
     'aria-label': 'Toplu işlemler',
   },
   template: `
-    <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
       <span data-count class="mr-auto font-medium text-surface-0">
         {{ items().length }} kayıt seçili
         @if (hiddenCount() > 0) {

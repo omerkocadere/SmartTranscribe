@@ -1,9 +1,10 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, input, OnInit, untracked, viewChild } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ExportFormat } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { formatClock } from '@core/format/time';
+import { ListReturn } from '@features/recordings/list-return';
 import { Message } from 'primeng/message';
 import { AudioBar } from './audio-bar';
 import { BlockItem, SpeakerOption } from './block-item';
@@ -33,8 +34,9 @@ const NO_MOTION = 'animate-none!';
     '(window:beforeunload)': 'warnUnsaved($event)',
   },
   template: `
-    <a routerLink="/" class="mb-6 inline-flex items-center gap-2 text-sm text-surface-400 no-underline hover:text-primary">
-      <i class="pi pi-arrow-left text-xs" aria-hidden="true"></i> Dökümler
+    <!-- Back to the list as it was left: same filters, search, sort and page. -->
+    <a [routerLink]="backLink()" class="mb-6 inline-flex items-center gap-2 text-sm text-surface-400 no-underline hover:text-primary">
+      <i class="pi pi-arrow-left text-xs" aria-hidden="true"></i> {{ backLabel() }}
     </a>
 
     @if (state.loadError() && !state.detail()) {
@@ -122,7 +124,7 @@ const NO_MOTION = 'animate-none!';
         }
 
         @if (state.blocks().length) {
-          <div class="grid gap-8 lg:grid-cols-[1fr_17rem]">
+          <div class="grid gap-8 lg:grid-cols-[1fr_22rem]">
             <article aria-label="Döküm metni" class="flex min-w-0 flex-col gap-1">
               @for (block of state.blocks(); track block.id) {
                 <app-block-item
@@ -157,7 +159,13 @@ export class TranscriptPage implements OnInit {
   protected readonly state = inject(TranscriptState);
   private readonly draft = inject(OrganizationDraft);
   private readonly api = inject(TranscriptsApi);
+  private readonly router = inject(Router);
+  private readonly listReturn = inject(ListReturn);
   protected readonly audioBar = viewChild(AudioBar);
+  /** The list the user came from, with its query; the home page when no list was opened. */
+  protected readonly backLink = computed(() => this.router.parseUrl(this.listReturn.url()));
+  /** Names where the link goes: "Ana sayfa" or "Kayıtlar". */
+  protected readonly backLabel = this.listReturn.label;
 
   protected readonly noMotion = NO_MOTION;
   protected lastManualScroll = 0;

@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { TranscriptDetail } from '@core/api/models';
+import { ListReturn } from '@features/recordings/list-return';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { detail } from '../../testing/fixtures';
 import { TranscriptPage } from './transcript.page';
@@ -53,6 +54,29 @@ describe('TranscriptPage organization', () => {
     note.value = text;
     note.dispatchEvent(new Event('input'));
   }
+
+  /** The first link of the page: the way back to the list. */
+  const backLink = (el: HTMLElement) => el.querySelector<HTMLAnchorElement>('a')!;
+
+  it('leads back to the list page it was opened from, with its filters, and says so', async () => {
+    TestBed.inject(ListReturn).remember('/kayitlar?renk=onemli&sayfa=2');
+    const { el } = await open(detail());
+    expect(backLink(el).getAttribute('href')).toBe('/kayitlar?renk=onemli&sayfa=2');
+    expect(backLink(el).textContent!.trim()).toBe('Kayıtlar');
+  });
+
+  it('leads back to the home page list, with its filters, and says so', async () => {
+    TestBed.inject(ListReturn).remember('/?etiket=yok');
+    const { el } = await open(detail());
+    expect(backLink(el).getAttribute('href')).toBe('/?etiket=yok');
+    expect(backLink(el).textContent!.trim()).toBe('Ana sayfa');
+  });
+
+  it('leads back to the home page when no list was opened', async () => {
+    const { el } = await open(detail());
+    expect(backLink(el).getAttribute('href')).toBe('/');
+    expect(backLink(el).textContent!.trim()).toBe('Ana sayfa');
+  });
 
   it('shows the note, color and tags while the transcript is still being made', async () => {
     const { note, el } = await open({ ...detail(), status: 'transcribing', document: null, note: 'Önceki not' });
