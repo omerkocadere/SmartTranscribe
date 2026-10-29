@@ -1,6 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 import { RetryMode } from '@core/api/models';
 import { Button } from 'primeng/button';
+import { Tooltip } from 'primeng/tooltip';
 
 /** Splitting into 30-minute parts only makes sense for a recording longer than that. */
 const CHUNK_THRESHOLD_SECONDS = 1800;
@@ -13,7 +14,7 @@ let nextId = 0;
  */
 @Component({
   selector: 'app-retry-options',
-  imports: [Button],
+  imports: [Button, Tooltip],
   host: { class: 'flex flex-wrap items-start gap-x-6 gap-y-3' },
   template: `
     @if (canChunk()) {
@@ -23,12 +24,13 @@ let nextId = 0;
           [icon]="links() ? undefined : 'pi pi-th-large'"
           [size]="links() ? 'small' : undefined"
           [link]="links()"
+          [pTooltip]="links() ? chunkedHelp : undefined"
+          tooltipPosition="bottom"
+          tooltipEvent="both"
           [pt]="{ root: { 'aria-describedby': chunkedHelpId } }"
           (onClick)="retry.emit('chunked')"
         />
-        <p [id]="chunkedHelpId" class="text-xs opacity-80">
-          Kaydı 30 dakikalık parçalara bölüp kişi ayrımıyla yeniden döker. Uzun kayıtlarda kişi ayrımı başarısız olduğunda işe yarar.
-        </p>
+        <p [id]="chunkedHelpId" class="text-xs opacity-80" [class.sr-only]="links()">{{ chunkedHelp }}</p>
       </div>
     }
     <div class="flex max-w-64 flex-col items-start gap-1">
@@ -38,10 +40,13 @@ let nextId = 0;
         [link]="links()"
         [severity]="links() ? undefined : 'secondary'"
         [outlined]="!links()"
+        [pTooltip]="links() ? plainHelp : undefined"
+        tooltipPosition="bottom"
+        tooltipEvent="both"
         [pt]="{ root: { 'aria-describedby': plainHelpId } }"
         (onClick)="retry.emit('noDiarization')"
       />
-      <p [id]="plainHelpId" class="text-xs opacity-80">Kişileri ayırmadan yeniden döker; metin tek konuşmacı olarak gelir.</p>
+      <p [id]="plainHelpId" class="text-xs opacity-80" [class.sr-only]="links()">{{ plainHelp }}</p>
     </div>
   `,
 })
@@ -54,6 +59,10 @@ export class RetryOptions {
   private readonly uid = `retry-${nextId++}`;
   protected readonly chunkedHelpId = `${this.uid}-chunked`;
   protected readonly plainHelpId = `${this.uid}-plain`;
+
+  protected readonly chunkedHelp =
+    'Kaydı 30 dakikalık parçalara bölüp kişi ayrımıyla yeniden döker. Uzun kayıtlarda kişi ayrımı başarısız olduğunda işe yarar.';
+  protected readonly plainHelp = 'Kişileri ayırmadan yeniden döker; metin tek konuşmacı olarak gelir.';
 
   protected readonly links = computed(() => this.variant() === 'links');
   protected readonly canChunk = computed(() => {

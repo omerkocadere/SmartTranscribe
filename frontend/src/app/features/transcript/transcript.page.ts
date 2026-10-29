@@ -97,8 +97,14 @@ const NO_MOTION = 'animate-none!';
 
       @if (d.status === 'ready' && d.document) {
         @for (w of d.document.warnings; track w.code) {
-          <p-message [severity]="w.code === 'singleSpeaker' ? 'warn' : 'info'" [class]="noMotion + ' mb-4'">
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p-message
+            [severity]="w.code === 'singleSpeaker' ? 'warn' : 'info'"
+            variant="simple"
+            size="small"
+            icon="pi pi-exclamation-triangle"
+            [class]="noMotion + ' mb-4'"
+          >
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>{{ w.message }}</span>
               @if (w.code === 'singleSpeaker') {
                 <app-retry-options variant="links" [durationSeconds]="d.durationSeconds" (retry)="state.retry($event)" />
