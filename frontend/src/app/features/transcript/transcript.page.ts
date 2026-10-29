@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { ExportFormat } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { formatClock } from '@core/format/time';
+import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
 import { AudioBar } from './audio-bar';
 import { BlockItem, SpeakerOption } from './block-item';
@@ -18,7 +19,7 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
 
 @Component({
   selector: 'app-transcript-page',
-  imports: [RouterLink, DatePipe, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel, OrganizePanel],
+  imports: [RouterLink, DatePipe, Button, Message, AudioBar, BlockItem, StatusPanel, SpeakerPanel, OrganizePanel],
   providers: [TranscriptState, OrganizationDraft],
   host: {
     '(window:wheel)': 'lastManualScroll = now()',
@@ -92,8 +93,8 @@ const MANUAL_SCROLL_GRACE_MS = 3000;
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <span>{{ w.message }}</span>
               @if (w.code === 'singleSpeaker') {
-                <button type="button" class="text-sm font-medium underline underline-offset-4" (click)="state.retry('chunked')">30 dakikalık parçalarla tekrar dene</button>
-                <button type="button" class="text-sm font-medium underline underline-offset-4" (click)="state.retry('noDiarization')">Kişi ayrımı olmadan tekrar dene</button>
+                <p-button label="30 dakikalık parçalarla tekrar dene" size="small" link (onClick)="state.retry('chunked')" />
+                <p-button label="Kişi ayrımı olmadan tekrar dene" size="small" link (onClick)="state.retry('noDiarization')" />
               }
             </div>
           </p-message>

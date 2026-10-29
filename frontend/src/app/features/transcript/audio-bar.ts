@@ -1,12 +1,14 @@
 import { Component, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import { formatClock } from '@core/format/time';
+import { FormsModule } from '@angular/forms';
 import { Button } from 'primeng/button';
+import { Slider } from 'primeng/slider';
 
 const RATES = [1, 1.25, 1.5, 2];
 
 @Component({
   selector: 'app-audio-bar',
-  imports: [Button],
+  imports: [Button, Slider, FormsModule],
   host: {
     class: 'block',
     '(window:keydown)': 'onKey($event)',
@@ -33,26 +35,19 @@ const RATES = [1, 1.25, 1.5, 2];
       <p-button icon="pi pi-forward" [text]="true" [rounded]="true" severity="secondary" ariaLabel="5 saniye ileri" (onClick)="skip(5)" />
 
       <span class="w-20 shrink-0 text-right font-mono text-xs text-surface-300">{{ clock(currentMs()) }}</span>
-      <input
-        type="range"
-        class="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--p-primary-400)]"
-        min="0"
-        [max]="durationMs()"
-        step="100"
-        [value]="currentMs()"
-        aria-label="Kayıt konumu"
-        (input)="seek(+$any($event.target).value, false)"
-      />
+      <p-slider class="min-w-0 flex-1" [min]="0" [max]="durationMs()" [step]="100" [ngModel]="currentMs()" ariaLabel="Kayıt konumu" (onChange)="seek($event.value ?? 0, false)" />
       <span class="w-20 shrink-0 font-mono text-xs text-surface-500">{{ clock(durationMs()) }}</span>
 
-      <button
-        type="button"
-        class="w-14 shrink-0 rounded-lg border border-surface-700 py-1 font-mono text-xs text-surface-300 hover:border-primary hover:text-primary"
-        aria-label="Oynatma hızı"
-        (click)="cycleRate()"
-      >
-        {{ rate() }}×
-      </button>
+      <p-button
+        class="shrink-0"
+        [label]="rate() + '×'"
+        severity="secondary"
+        [outlined]="true"
+        size="small"
+        ariaLabel="Oynatma hızı"
+        [pt]="{ root: { class: 'w-14 font-mono text-xs' } }"
+        (onClick)="cycleRate()"
+      />
     </div>
   `,
 })

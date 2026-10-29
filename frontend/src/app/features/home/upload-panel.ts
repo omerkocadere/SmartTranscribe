@@ -97,6 +97,7 @@ export function formatBytes(bytes: number): string {
           </span>
           <span class="font-display text-3xl text-surface-0">Kaydı buraya bırak</span>
           <span class="text-sm text-surface-400">ya da <span class="text-primary underline underline-offset-4">bilgisayarından seç</span> · m4a, mp3, wav ve diğerleri · en fazla 1 GB</span>
+          <!-- Native on purpose: the whole drop zone is the label of this file input, and PrimeNG's FileUpload has no equivalent of that. -->
           <input id="file-input" type="file" class="sr-only" [accept]="accept" (change)="onPick($event)" />
         </label>
       }
