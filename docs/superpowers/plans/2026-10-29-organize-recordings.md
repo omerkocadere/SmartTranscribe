@@ -382,6 +382,18 @@ Kullanıcı geri bildirimi (2026-10-29): renk/etiket filtreleri filtre butonu gi
 - [ ] **Step 3:** `cd frontend && npx ng test --watch=false` ve `npx ng build` → PASS.
 - [ ] **Step 4: Commit(ler)** — `feat(frontend): recordings list as a p-table with column filters, paging and its own page`
 
+### Task 15: Kayıt çekmecesi (drawer) ve Yenile düğmesi
+
+Kullanıcı kararı (2026-10-30): listeden detaya girip dönünce liste baştan kuruluyor (~0,5 sn; API 30 ms, yavaş olan istemci tarafı). Çözüm: satıra basınca sağdan **`p-drawer`** açılır, liste hiç kapanmaz; veriyi taze tutmak için tablonun üstünde **Yenile** düğmesi. Bu karar, önbellek ve "Liste değişti · Göster" bildirimi fikirlerinin yerine geçer (ikisi de iptal).
+
+1. Satıra tıklama / satırda `Enter` → çekmece. Satır sonunda ayrıca `Dökümü aç` simge düğmesi (`aria-label`: `<ad> dökümünü aç`) doğrudan `/t/:id`'ye gider. Ad hücresi tıklanabilir değil (Task 14 kararı).
+2. Çekmece: `p-drawer` sağda, `w-full md:w-[28rem]`, modal, dışarı tıklayınca/`Esc` ile kapanır (Esc önce çekmeceyi kapatır, seçimi bırakmaz). İçerik açılınca oluşturulur. Başlık: kayıt adı; altında durum `p-tag`, tarih · süre · tahmini maliyet (`text-sm`); sonra mevcut düzenleme kartı (`OrganizePanel` + kendi `OrganizationDraft` sağlayıcısı); altta `Dökümü aç` (`p-button`, `/t/:id`) ve `Sil` (`p-button` text/danger, tablodaki onayla; işlenirken devre dışı).
+3. Adres: çekmece açıkken `?kayit=<id>` (diğer sorgu anahtarlarıyla birlikte). Açmak geçmişe girdi ekler, geri tuşu çekmeceyi kapatır; sayfa yenilenince ya da adres paylaşılınca aynı kayıtta açık gelir; bilinmeyen/silinmiş kimlik → çekmece kapanır + uyarı `Kayıt bulunamadı.`. `ListReturn`'a kaydedilen adresten `kayit` çıkarılır.
+4. Çekmecede yapılan renk/etiket/not değişikliği satıra **yenileme istemeden** (aynı kayıt kimliğiyle yerinde) yansır; `GET /api/transcripts` tekrar çağrılmaz. Çekmeceyi kapatınca odak o satıra döner.
+5. `Yenile`: tablonun üst çubuğunda `p-button` (`pi pi-refresh`, etiket `Yenile`, `[loading]`), listeyi yeniden çeker ve hemen uygular (kullanıcı eylemi). 2 sn'lik işlem-sırasında-yoklama kalır. Ana sayfadaki tabloda da aynı.
+6. Önbellek ve bildirim yok. Satır başına popover/renk menüsü yok (tabloya tek paylaşılan örnek) — Task 14'te yapılıyor.
+7. Spec'ler: satır tıklaması çekmeceyi açar ve `kayit` yazılır; geri tuşu kapatır; yenileme ile geri gelir; çekmecede not düzenleyince satırın not simgesi güncellenir ve ek liste isteği yapılmaz; `Yenile` yeniden çeker ve `loading` gösterir; `Esc` çekmeceyi kapatır, seçime dokunmaz; bilinmeyen `kayit` → uyarı; `Dökümü aç` gider ve geri adresinde `kayit` yok; tarayıcıda ekran görüntüleri (çekmece açık, yenile düğmesi, satır hover).
+
 ### Task 12: Uçtan uca doğrulama
 
 **Files:** yok (yalnızca doğrulama; bulunan hata kendi görevine geri döner).
