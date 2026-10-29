@@ -358,6 +358,30 @@ Kullanıcı geri bildirimi (2026-10-29, ekran görüntüsüyle): sayfanın renk/
 - [ ] **Step 3:** `cd frontend && npx ng test --watch=false` ve `npx ng build` → PASS.
 - [ ] **Step 4: Commit** — `feat(frontend): compact organize card in the side column; instant warnings; explained retry options`
 
+### Task 14: Kayıt listesi `p-table` olur — ayrı liste sayfası, sütun filtreleri, sayfalama
+
+Kullanıcı geri bildirimi (2026-10-29): renk/etiket filtreleri filtre butonu gibi durmuyor; tablolar `p-table` olmalı (liste elle yazılmış `ul/li` idi); ayrı bir **liste sayfası** istiyor — yalnız kayıtlar ve filtreler; hem o sayfada hem ana sayfadaki "Geçmiş dökümler"de sayfalama; kayda tıklayınca detaya gidip geri dönünce aynı filtreler aktif kalmalı. Bu görev Task 6–8'in liste arayüzünün yerini alır (veri/mantık katmanı korunur).
+
+**Kararlar (kullanıcı detay vermedi, hızlı ilerlemek için denetleyici verdi):**
+1. Yeni rota `/kayitlar` → `RecordingsPage` (lazy): yalnız başlık satırı ("Kayıtlar" + `← Ana sayfa`), tablo ve toplu işlem çubuğu. Üst kısımda yükleme paneli/hero yok. Ana sayfa (`/`) aynı tabloyu "Geçmiş dökümler" olarak gösterir (sayfalama 5 satır) ve altında `Tüm kayıtlar` bağlantısı `/kayitlar`'a gider.
+2. Tek bileşen `RecordingsTable` (`p-table`): iki sayfada da kullanılır; `compact` girdisiyle ana sayfada az satır/az özellik (filtre huniler ve seçim her iki sayfada da var; sayfa boyutu seçici yalnız liste sayfasında).
+3. Sütunlar: seçim (`p-tableHeaderCheckbox` / `p-tableCheckbox`, başlıkta üç durumlu "tümünü seç" — süzülmüş liste), renk çizgisi + ad (**Renk** sütunu, başlıkta **huni filtre düğmesi**), **Ad** (bağlantı → `/t/:id`, sıralanabilir), **Etiketler** (başlıkta huni filtre düğmesi), **Tarih** (sıralanabilir, varsayılan yeniden→eskiye), **Süre**, **Not** (simge + popover), **Durum** (`p-tag`), sil. `p-columnFilter` `display="menu"`: Renk filtresi = çoklu seçim (renkler + `Renksiz`, "veya"), Etiket filtresi = çoklu seçim (etiketler + `Etiketsiz`; seçili etiketler "ve"). Aktif filtre sütun başlığında huni dolu/rozetli görünür ve `Filtreleri temizle` tablo üstünde.
+4. Eski `FilterBar` (rozet/sıralama/arama) kalkar. Arama kutusu (`pInputText` + `p-iconfield`) tablo üstünde kalır; sıralama sütun başlıklarından yapılır (`pSortableColumn`). Aynı filtre mantığı (`applyQuery`, `list-query.ts`) kullanılır: PrimeNG `p-table`'ı `[lazy]="true"` ile ya da özel `FilterService` eşleştirmesiyle kullanma kararı uygulayıcıya aittir — şart: filtre semantiği (renk veya / etiket ve / gruplar ve / Renksiz-Etiketsiz) ve Türkçe arama davranışı birebir korunur, mevcut `list-query` testleri yeşil kalır.
+5. **URL tek doğruluk kaynağı** (mevcut `renk`, `etiket`, `q`, `sira` anahtarları + yeni `sayfa` ve `satir`): filtre, arama, sıralama, sayfa ve sayfa boyutu adres çubuğunda; `replaceUrl: true`.
+6. **Detaydan geri dönünce aynı filtreler:** son ziyaret edilen liste adresi (yol + sorgu) küçük bir `ListReturn` servisinde tutulur (`@Service()`); detay sayfasındaki `← Dökümler` bağlantısı ve logo o adrese gider (liste hiç açılmadıysa `/`). Tarayıcı geri tuşu da çalışır (adres zaten sorguyu taşıyor). Test: filtreli liste → kayda tıkla → geri bağlantısı aynı sorguyu taşır.
+7. Toplu işlem çubuğu, renk/etiket menüleri, "Geri al", yönetim penceresi ve seçim davranışları (Shift aralık, `Esc`, süzülmüş "tümünü seç", gizli seçili sayısı "(N tanesi gizli)") aynı kalır — `p-table`'ın yerleşik seçimi kullanılırsa Shift aralık ve 2 sn'lik yenilemede seçimin korunması (id ile) yeniden doğrulanır.
+8. Sayfalama `p-paginator` (tablonun `[paginator]`'ı): liste sayfasında 10/25/50, ana sayfada 5; sayfa dışındaki seçili kayıtlar seçili kalır ve çubukta sayılır.
+9. `Esc` ile seçimi bırakma hatası (uçtan uca testte bulundu): kapalı `p-confirmdialog`'un boş `alertdialog` düğümü yüzünden koşul hep doğru oluyordu. Kural "açık bir menü/popover/dialog var mı" şeklinde, yalnız görünür (`:not([hidden])`, boş olmayan) katmanlara bakacak; birim testine gerçek `p-confirmdialog` konağı eklenir.
+10. Yönetim penceresindeki Renkler ve Etiketler listeleri de küçük `p-table` (sütunlar: ad, ton/kayıt sayısı, sıra, sil); düzenleme davranışı (kuyruk, Esc geri alma, `role="alert"` hatalar) korunur.
+11. Başarı ölçütü: ekranda bakınca `p-table`; Renk ve Etiket sütun başlıklarında huni filtre düğmesi; sayfalayıcı; boş filtre sonucunda tablonun `emptymessage` şablonunda `Bu filtreyle kayıt yok` + `Filtreleri temizle`.
+
+**Files:** `frontend/src/app/features/recordings/` (yeni: `recordings.page.ts`, `recordings-table.ts`, `list-return.ts` + spec'ler), `features/home/home.page.ts`, `features/home/history-list.ts` (içeriği `recordings-table`'a taşınır, dosya silinir), `features/home/filter-bar.ts` ve `history-row.ts` (kalkar), `app.routes.ts`, `app.ts` (logo/üst gezinti: `Kayıtlar` bağlantısı), `features/transcript/transcript.page.ts` (geri bağlantısı), `features/organizer/manage-dialog.ts`, ilgili spec'ler (davranış iddiaları taşınır, gevşetilmez).
+
+- [ ] **Step 1:** PrimeNG MCP ile `table` (filter/menu, multiselect filter, paginator, selection, sort, lazy, emptymessage) ve `columnfilter`, `paginator` bileşenlerini incele; spec'leri yeni DOM'a göre güncelle/yaz → kırmızı.
+- [ ] **Step 2:** Uygula (yalnız PrimeNG; `validate_usage`).
+- [ ] **Step 3:** `cd frontend && npx ng test --watch=false` ve `npx ng build` → PASS.
+- [ ] **Step 4: Commit(ler)** — `feat(frontend): recordings list as a p-table with column filters, paging and its own page`
+
 ### Task 12: Uçtan uca doğrulama
 
 **Files:** yok (yalnızca doğrulama; bulunan hata kendi görevine geri döner).
