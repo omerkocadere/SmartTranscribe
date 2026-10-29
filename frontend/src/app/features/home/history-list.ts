@@ -1,9 +1,10 @@
 import { Component, computed, effect, inject } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { isInProgress, TranscriptSummary } from '@core/api/models';
+import { BulkOrganizeRequest, BulkOrganizeResult, isInProgress, TranscriptSummary } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
+import { UndoService } from '@core/organizer/undo';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { lastValueFrom } from 'rxjs';
 import { FilterBar } from './filter-bar';
@@ -49,7 +50,7 @@ const ERROR_RETRY_MS = 5000;
           }
           <ul class="divide-y divide-surface-800 overflow-hidden rounded-2xl border border-surface-800 bg-surface-900/40">
             @for (item of shown(); track item.id) {
-              <li app-history-row [item]="item" (remove)="confirmDelete(item)"></li>
+              <li app-history-row [item]="item" (remove)="confirmDelete(item)" (colorChange)="setColor([item.id], $event)"></li>
             }
           </ul>
         }
@@ -64,6 +65,7 @@ export class HistoryList {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly catalogStore = inject(OrganizerCatalogStore);
+  private readonly undo = inject(UndoService);
   private readonly params = toSignal(this.route.queryParamMap, { requireSync: true });
 
   protected readonly list = rxResource({ stream: () => this.api.list() });
@@ -116,5 +118,61 @@ export class HistoryList {
         }
       },
     });
+  }
+
+  /**
+   * Gives these recordings the color (null removes it) with one request, then offers to undo it.
+   * Recordings that already have it are left out. Also used by the bulk bar.
+   */
+  protected async setColor(ids: string[], colorId: string | null): Promise<void> {
+    const byId = new Map(this.items().map((t) => [t.id, t]));
+    const before = new Map<string, string | null>();
+    for (const id of new Set(ids)) {
+      const item = byId.get(id);
+      if (!item) continue;
+      const previous = this.shownColorId(item);
+      if (previous !== colorId) before.set(id, previous);
+    }
+    if (!before.size) return;
+
+    let result: BulkOrganizeResult;
+    try {
+      result = await lastValueFrom(this.api.bulkOrganize(this.colorRequest([...before.keys()], colorId)));
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'Renk değiştirilemedi.' });
+      return;
+    }
+    this.list.reload();
+
+    const warn = (detail: string) => this.messages.add({ severity: 'warn', summary: 'Bazı kayıtlar değişmedi', detail });
+    if (result.notFound.length) warn(`${result.notFound.length} kayıt bulunamadı; değişiklik uygulanmadı.`);
+    if (result.failed.length) warn(`${result.failed.length} kayıt şu an kullanımda olduğu için değiştirilemedi; tekrar deneyin.`);
+    if (!result.updated.length) return;
+
+    const name = colorId === null ? null : this.catalogStore.colorById(colorId)?.name;
+    const message = name == null ? `${result.updated.length} kayıtta renk kaldırıldı` : `${result.updated.length} kayıtta renk ‘${name}’ oldu`;
+    const restore = new Map(result.updated.map((id) => [id, before.get(id) ?? null]));
+    this.undo.offer(message, () => this.restoreColors(restore));
+  }
+
+  /** A color that was deleted is shown as no color, so that is also what an undo has to restore. */
+  private shownColorId(item: TranscriptSummary): string | null {
+    return item.colorId !== null && this.catalogStore.colorById(item.colorId) ? item.colorId : null;
+  }
+
+  /** One request per previous color, however many recordings share it. */
+  private async restoreColors(previous: Map<string, string | null>): Promise<void> {
+    const groups = new Map<string | null, string[]>();
+    for (const [id, colorId] of previous) groups.set(colorId, [...(groups.get(colorId) ?? []), id]);
+    try {
+      await Promise.all([...groups].map(([colorId, ids]) => lastValueFrom(this.api.bulkOrganize(this.colorRequest(ids, colorId)))));
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'Geri alınamadı.' });
+    }
+    this.list.reload();
+  }
+
+  private colorRequest(ids: string[], colorId: string | null): BulkOrganizeRequest {
+    return { ids, setColor: true, colorId, addTagIds: [], removeTagIds: [] };
   }
 }

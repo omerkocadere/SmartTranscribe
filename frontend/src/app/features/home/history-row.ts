@@ -8,6 +8,7 @@ import { TONES } from '@core/organizer/tones';
 import { Button } from 'primeng/button';
 import { Popover } from 'primeng/popover';
 import { Tag } from 'primeng/tag';
+import { ColorMenu } from './color-menu';
 
 type TagSeverity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 
@@ -22,12 +23,23 @@ const SEVERITY: Record<JobStatus, TagSeverity> = {
 /** One recording in the history list. Deleting is the list's job (it confirms first), so the row only asks. */
 @Component({
   selector: 'li[app-history-row]',
-  imports: [RouterLink, DatePipe, Tag, Button, Popover],
+  imports: [RouterLink, DatePipe, Tag, Button, Popover, ColorMenu],
   host: { class: 'group relative flex items-center gap-4 py-3 pr-4 pl-5 transition-colors hover:bg-surface-800/40' },
   template: `
-    @if (color(); as c) {
-      <span data-color-line class="absolute inset-y-0 left-0 w-1" [style.background]="c.hex" aria-hidden="true"></span>
-    }
+    <!-- The stripe is the quick color button: 12 px wide so it can be hit, outside the link so a click never opens the recording. -->
+    <button
+      type="button"
+      class="absolute inset-y-0 left-0 w-3 cursor-pointer hover:bg-surface-700/50 focus-visible:bg-surface-700/50 focus-visible:outline-2 focus-visible:outline-primary"
+      aria-haspopup="menu"
+      [attr.aria-label]="'Rengi değiştir: ' + (color()?.name ?? 'Renk yok')"
+      [title]="color()?.name ?? 'Renk yok'"
+      (click)="colorMenu.toggle($event)"
+    >
+      @if (color(); as c) {
+        <span data-color-line class="absolute inset-y-0 left-0 w-1" [style.background]="c.hex" aria-hidden="true"></span>
+      }
+    </button>
+    <app-color-menu #colorMenu [current]="color()?.id ?? null" (pick)="colorChange.emit($event)" />
     <a [routerLink]="['/t', item().id]" class="flex min-w-0 flex-1 items-center gap-4 no-underline">
       <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-800 text-surface-300 group-hover:text-primary">
         <i class="pi pi-file" aria-hidden="true"></i>
@@ -83,6 +95,8 @@ export class HistoryRow {
 
   readonly item = input.required<TranscriptSummary>();
   readonly remove = output<void>();
+  /** The new color id, or null to remove the color. The list saves it. */
+  readonly colorChange = output<string | null>();
 
   protected readonly severity = SEVERITY;
 
@@ -90,7 +104,7 @@ export class HistoryRow {
   protected readonly color = computed(() => {
     const id = this.item().colorId;
     const color = id === null ? undefined : this.catalog.colorById(id);
-    return color && { name: color.name, hex: TONES[color.tone].hex };
+    return color && { id: color.id, name: color.name, hex: TONES[color.tone].hex };
   });
 
   /** In the order the recording carries them; tags that were deleted are skipped. */

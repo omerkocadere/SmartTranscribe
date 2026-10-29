@@ -1,10 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
+import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { OrganizerCatalog, TranscriptSummary } from '@core/api/models';
 import { TONES } from '@core/organizer/tones';
+import { UndoService } from '@core/organizer/undo';
+import { UndoToast } from '@core/organizer/undo-toast';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { summary } from '../../testing/fixtures';
 import { HistoryList } from './history-list';
@@ -13,9 +17,14 @@ const CATALOG: OrganizerCatalog = {
   colors: [
     { id: 'onemli', name: 'Önemli', tone: 'red' },
     { id: 'yapilacak', name: 'Yapılacak', tone: 'yellow' },
+    { id: 'yapildi', name: 'Yapıldı', tone: 'green' },
   ],
   tags: [{ id: 'unal', name: 'Ünal Bey' }],
 };
+
+/** The list plus the toast it feeds, the way the home page puts them together. */
+@Component({ imports: [HistoryList, UndoToast], template: '<app-history-list /><app-undo-toast />' })
+class Host {}
 
 describe('HistoryList', () => {
   let http: HttpTestingController;
@@ -25,7 +34,7 @@ describe('HistoryList', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([{ path: '', component: HistoryList }]),
+        provideRouter([{ path: '', component: Host }]),
         MessageService,
         ConfirmationService,
       ],
@@ -35,6 +44,7 @@ describe('HistoryList', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    TestBed.inject(UndoService).dismiss();
     http.verify();
   });
 
@@ -218,6 +228,183 @@ describe('HistoryList', () => {
       expect(rowNames()).toEqual(['Ünal Bey 01', 'Toplantı', 'Telefon']);
       expect(el.textContent).not.toContain('tanesi gösteriliyor');
       expect(el.textContent).not.toContain('Filtreleri temizle');
+    });
+
+    describe('quick color', () => {
+      const BULK = '/api/transcripts/organization/bulk';
+      const bulkBody = (colorId: string | null, ids: string[]) => ({ ids, setColor: true, colorId, addTagIds: [], removeTagIds: [] });
+      type Setter = { setColor(ids: string[], colorId: string | null): Promise<void> };
+
+      /** Opens the list, clicks a row's stripe and picks a menu entry; the POST is left for the test to answer. */
+      async function pick(label: string, rowName: string, items = RECORDS) {
+        const page = await open('/', items);
+        const row = page.rows().find((r) => r.textContent!.includes(rowName))!;
+        row.querySelector<HTMLButtonElement>('button[aria-label^="Rengi değiştir"]')!.click();
+        await page.harness.fixture.whenStable();
+        const entry = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find((b) => b.textContent!.trim() === label)!;
+        entry.click();
+        await page.harness.fixture.whenStable();
+        return page;
+      }
+
+      /** After a change the list asks for the recordings again. */
+      const flushReload = async (page: { harness: RouterTestingHarness }, items: TranscriptSummary[] = RECORDS) => {
+        await vi.waitFor(() => http.expectOne('/api/transcripts').flush(items));
+        await page.harness.fixture.whenStable();
+      };
+
+      const toastText = (el: HTMLElement) => el.querySelector('[aria-live="polite"]')!.textContent!.replace(/\s+/g, ' ');
+
+      it('labels each stripe button with the color of its recording, or says there is none', async () => {
+        const { rows } = await open('/');
+        const labels = rows().map((r) => r.querySelector('button[aria-label^="Rengi değiştir"]')!.getAttribute('aria-label'));
+        expect(labels).toEqual(['Rengi değiştir: Önemli', 'Rengi değiştir: Renk yok', 'Rengi değiştir: Yapılacak']);
+      });
+
+      it('keeps the stripe button outside the link to the recording', async () => {
+        const { rows } = await open('/');
+        const button = rows()[0].querySelector('button[aria-label^="Rengi değiştir"]')!;
+        expect(button.closest('a')).toBeNull();
+      });
+
+      it('sets the picked color with one request, and offers to undo it', async () => {
+        const page = await pick('Yapıldı', 'Telefon');
+
+        const req = http.expectOne(BULK);
+        expect(req.request.method).toBe('POST');
+        expect(req.request.body).toEqual(bulkBody('yapildi', ['3']));
+        req.flush({ updated: ['3'], notFound: [], failed: [] });
+        await flushReload(page);
+
+        expect(toastText(page.el)).toContain('1 kayıtta renk ‘Yapıldı’ oldu');
+        expect(page.button('Geri al')).toBeDefined();
+      });
+
+      it('undo sends the previous color back and reloads the list', async () => {
+        const page = await pick('Yapıldı', 'Telefon');
+        http.expectOne(BULK).flush({ updated: ['3'], notFound: [], failed: [] });
+        await flushReload(page);
+
+        page.button('Geri al')!.click();
+        await page.harness.fixture.whenStable();
+
+        const req = http.expectOne(BULK);
+        expect(req.request.body).toEqual(bulkBody('yapilacak', ['3']));
+        req.flush({ updated: ['3'], notFound: [], failed: [] });
+        await flushReload(page);
+        expect(page.button('Geri al')).toBeUndefined();
+      });
+
+      it('removes a color with "Rengi kaldır", and undo puts it back', async () => {
+        const page = await pick('Rengi kaldır', 'Ünal Bey 01');
+        const req = http.expectOne(BULK);
+        expect(req.request.body).toEqual(bulkBody(null, ['1']));
+        req.flush({ updated: ['1'], notFound: [], failed: [] });
+        await flushReload(page);
+        expect(toastText(page.el)).toContain('1 kayıtta renk kaldırıldı');
+
+        page.button('Geri al')!.click();
+        await page.harness.fixture.whenStable();
+        const restore = http.expectOne(BULK);
+        expect(restore.request.body).toEqual(bulkBody('onemli', ['1']));
+        restore.flush({ updated: ['1'], notFound: [], failed: [] });
+        await flushReload(page);
+      });
+
+      it('sends nothing when the recording already has the picked color', async () => {
+        await pick('Yapılacak', 'Telefon');
+        http.expectNone(BULK);
+      });
+
+      it('undo sends one request per previous color, and none for what did not change', async () => {
+        const page = await open('/');
+        const list = page.harness.fixture.debugElement.query(By.directive(HistoryList)).componentInstance as Setter;
+
+        // 1 was Önemli, 2 had none, 3 was Yapılacak and already is: it is left out; "gone" is not in the list.
+        const done = list.setColor(['1', '2', '3', 'gone'], 'yapilacak');
+        const req = http.expectOne(BULK);
+        expect(req.request.body).toEqual(bulkBody('yapilacak', ['1', '2']));
+        req.flush({ updated: ['1', '2'], notFound: [], failed: [] });
+        await done;
+        await flushReload(page);
+        expect(toastText(page.el)).toContain('2 kayıtta renk ‘Yapılacak’ oldu');
+
+        page.button('Geri al')!.click();
+        await page.harness.fixture.whenStable();
+        const requests = http.match(BULK);
+        expect(requests.map((r) => r.request.body)).toEqual([bulkBody('onemli', ['1']), bulkBody(null, ['2'])]);
+        requests.forEach((r) => r.flush({ updated: [], notFound: [], failed: [] }));
+        await flushReload(page);
+      });
+
+      it('restores a color that was already deleted as "no color", which is how it was shown', async () => {
+        const stale = [summary('ready', { id: '9', name: 'Eski', colorId: 'silinmis' })];
+        const page = await pick('Önemli', 'Eski', stale);
+        http.expectOne(BULK).flush({ updated: ['9'], notFound: [], failed: [] });
+        await flushReload(page, stale);
+
+        page.button('Geri al')!.click();
+        await page.harness.fixture.whenStable();
+        const restore = http.expectOne(BULK);
+        expect(restore.request.body).toEqual(bulkBody(null, ['9']));
+        restore.flush({ updated: ['9'], notFound: [], failed: [] });
+        await flushReload(page, stale);
+      });
+
+      it('offers undo only for what was updated, and says what was not', async () => {
+        const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+        const page = await open('/');
+        const list = page.harness.fixture.debugElement.query(By.directive(HistoryList)).componentInstance as Setter;
+
+        const done = list.setColor(['1', '2', '3'], 'yapildi');
+        http.expectOne(BULK).flush({ updated: ['1'], notFound: ['2'], failed: ['3'] });
+        await done;
+        await flushReload(page);
+
+        const details = messages.mock.calls.map(([m]) => m.detail);
+        expect(details).toContain('1 kayıt bulunamadı; değişiklik uygulanmadı.');
+        expect(details).toContain('1 kayıt şu an kullanımda olduğu için değiştirilemedi; tekrar deneyin.');
+        expect(messages.mock.calls.every(([m]) => m.severity === 'warn')).toBe(true);
+        expect(toastText(page.el)).toContain('1 kayıtta renk ‘Yapıldı’ oldu');
+
+        page.button('Geri al')!.click();
+        await page.harness.fixture.whenStable();
+        const restore = http.expectOne(BULK);
+        expect(restore.request.body).toEqual(bulkBody('onemli', ['1']));
+        restore.flush({ updated: ['1'], notFound: [], failed: [] });
+        await flushReload(page);
+      });
+
+      it('offers no undo when nothing was updated', async () => {
+        const page = await pick('Yapıldı', 'Telefon');
+        http.expectOne(BULK).flush({ updated: [], notFound: ['3'], failed: [] });
+        await flushReload(page);
+        expect(page.button('Geri al')).toBeUndefined();
+      });
+
+      it('shows an error and offers no undo when the request fails', async () => {
+        const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+        const page = await pick('Yapıldı', 'Telefon');
+        http.expectOne(BULK).flush(null, { status: 500, statusText: 'Server Error' });
+        await page.harness.fixture.whenStable();
+
+        expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Renk değiştirilemedi.' }));
+        expect(page.button('Geri al')).toBeUndefined();
+      });
+
+      it('says so when undoing fails', async () => {
+        const messages = vi.spyOn(TestBed.inject(MessageService), 'add');
+        const page = await pick('Yapıldı', 'Telefon');
+        http.expectOne(BULK).flush({ updated: ['3'], notFound: [], failed: [] });
+        await flushReload(page);
+
+        page.button('Geri al')!.click();
+        await page.harness.fixture.whenStable();
+        http.expectOne(BULK).flush(null, { status: 500, statusText: 'Server Error' });
+        await flushReload(page);
+
+        expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Geri alınamadı.' }));
+      });
     });
 
     it('has no filter bar before there is any recording', async () => {

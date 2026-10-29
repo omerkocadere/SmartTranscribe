@@ -1,10 +1,11 @@
 import { Component } from '@angular/core';
+import { UndoToast } from '@core/organizer/undo-toast';
 import { HistoryList } from './history-list';
 import { UploadPanel } from './upload-panel';
 
 @Component({
   selector: 'app-home-page',
-  imports: [UploadPanel, HistoryList],
+  imports: [UploadPanel, HistoryList, UndoToast],
   template: `
     <div class="pt-8 pb-10">
       <p class="mb-3 font-mono text-xs tracking-[0.2em] text-primary uppercase">Türkçe · konuşmacı ayrımlı · saat damgalı</p>
@@ -18,6 +19,7 @@ import { UploadPanel } from './upload-panel';
 
     <app-upload-panel />
     <app-history-list class="mt-14" />
+    <app-undo-toast />
   `,
 })
 export class HomePage {}
