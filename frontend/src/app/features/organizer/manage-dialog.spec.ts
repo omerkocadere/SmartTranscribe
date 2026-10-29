@@ -395,6 +395,63 @@ describe('ManageDialog', { timeout: 30_000 }, () => {
       expect(body.querySelector('[role="dialog"]')).not.toBeNull();
     });
 
+    describe('Escape', () => {
+      const escape = (target: EventTarget = document) => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+
+      it('closes the dialog from a name field that has nothing waiting: focus starts in the first one, so Escape must not stop there', async () => {
+        const { fixture, body, nameField } = await open();
+        const field = nameField('Önemli');
+        field.focus();
+
+        escape(field);
+        await settle(fixture);
+
+        expect(fixture.componentInstance.open()).toBe(false);
+        await settle(fixture);
+        expect(body.querySelector('[role="dialog"]')).toBeNull();
+        http.expectNone((r) => r.method !== 'GET');
+      });
+
+      it('gives up a typed name first, and closes on the next Escape', async () => {
+        const { fixture, nameField } = await open();
+        const field = nameField('Önemli');
+        field.focus();
+        field.value = 'Başka';
+
+        escape(field);
+        await settle(fixture);
+        expect(field.value).toBe('Önemli');
+        expect(fixture.componentInstance.open()).toBe(true);
+
+        escape(field);
+        await settle(fixture);
+        expect(fixture.componentInstance.open()).toBe(false);
+        http.expectNone((r) => r.method !== 'GET');
+      });
+
+      it('closes the dialog from a tag name field too', async () => {
+        const { fixture, nameField } = await open();
+        const field = nameField('Ali');
+        field.focus();
+
+        escape(field);
+        await settle(fixture);
+
+        expect(fixture.componentInstance.open()).toBe(false);
+      });
+
+      it('closes the dialog from a button in it', async () => {
+        const { fixture, button } = await open();
+        const add = button('+ Yeni etiket');
+        add.focus();
+
+        escape(add);
+        await settle(fixture);
+
+        expect(fixture.componentInstance.open()).toBe(false);
+      });
+    });
+
     it('says the list could not be refreshed when the change was saved but the reload failed', async () => {
       const { fixture, row, nameField } = await open();
       const field = nameField('Ali');

@@ -309,8 +309,13 @@ export class ManageDialog {
     }
   }
 
-  /** Escape in a name field only gives the field up; it must not also close the dialog. */
+  /**
+   * Escape in a name field with a typed name only gives that name up; it must not also close the dialog. With nothing typed
+   * it is the dialog's: focus starts in the first field when the dialog opens, so stopping every Escape here would leave
+   * Escape unable to close the dialog.
+   */
   protected revert(field: HTMLInputElement, name: string, event: Event): void {
+    if (field.value === name) return;
     event.stopPropagation();
     field.value = name;
   }

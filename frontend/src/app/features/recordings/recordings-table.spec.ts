@@ -530,6 +530,27 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         http.expectOne('/api/transcripts').flush(RECORDS);
         await vi.waitFor(() => expect(document.activeElement).toBe(opener));
       });
+
+      it('closes with Escape from the field that has focus when it opens, and gives focus back to its button', async () => {
+        const { harness, button } = await open('/');
+        const opener = button('Renkleri ve etiketleri yönet')!;
+        opener.focus();
+        opener.click();
+        await settle(harness);
+        http.expectOne('/api/transcripts').flush(RECORDS);
+        await settle(harness);
+
+        // PrimeNG puts focus in the first name field; nothing typed there, so Escape belongs to the dialog.
+        const field = document.body.querySelector<HTMLInputElement>('[role="dialog"] input[aria-label="Renk adı"]')!;
+        field.focus();
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+        await settle(harness);
+        await settle(harness);
+
+        expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+        http.expectOne('/api/transcripts').flush(RECORDS);
+        await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+      });
     });
 
     describe('sorting', () => {
