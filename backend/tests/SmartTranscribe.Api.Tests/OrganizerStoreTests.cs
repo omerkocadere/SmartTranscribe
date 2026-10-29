@@ -83,6 +83,49 @@ public sealed class OrganizerStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Organization_with_missing_members_reads_as_empty_lists_and_updates_can_extend_them()
+    {
+        var id = (await transcripts.CreateAsync("a.m4a", Stream.Null, settings, Ct)).Id;
+        await File.WriteAllTextAsync(Path.Combine(transcripts.FolderOf(id), "organize.json"), """{ "colorId": "c1" }""", Ct);
+
+        var read = await store.GetAsync(id, Ct);
+        Assert.Equal("c1", read.ColorId);
+        Assert.Empty(read.TagIds);
+        Assert.Equal("", read.Note);
+
+        // The change function must never see a null list, or a bulk "add tag" would crash on such a file.
+        var updated = await store.UpdateAsync(id, o => o with { TagIds = [.. o.TagIds, "t1"], Note = o.Note + "x" }, Ct);
+        Assert.Equal("c1", updated.ColorId);
+        Assert.Equal(["t1"], updated.TagIds);
+        Assert.Equal("x", updated.Note);
+    }
+
+    [Fact]
+    public async Task Update_leaves_a_file_it_could_not_read_untouched_while_display_reads_treat_it_as_empty()
+    {
+        var id = (await transcripts.CreateAsync("a.m4a", Stream.Null, settings, Ct)).Id;
+        await store.UpdateAsync(id, o => o with { ColorId = "c1", Note = "kalmalı" }, Ct);
+        var path = Path.Combine(transcripts.FolderOf(id), "organize.json");
+        var before = await File.ReadAllTextAsync(path, Ct);
+        var changeCalled = false;
+
+        // An exclusive handle stands in for a lock that outlasts the read retries (antivirus, indexer).
+        await using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsAsync<IOException>(() => store.UpdateAsync(id, o =>
+            {
+                changeCalled = true;
+                return o with { Note = "ezildi" };
+            }, Ct));
+
+            Assert.Equal("", (await store.GetAsync(id, Ct)).Note);
+        }
+
+        Assert.False(changeCalled);
+        Assert.Equal(before, await File.ReadAllTextAsync(path, Ct));
+    }
+
+    [Fact]
     public async Task Concurrent_organization_updates_are_not_lost()
     {
         var id = (await transcripts.CreateAsync("a.m4a", Stream.Null, settings, Ct)).Id;

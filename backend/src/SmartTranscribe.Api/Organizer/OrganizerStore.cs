@@ -67,25 +67,27 @@ public sealed class OrganizerStore(string root, TranscriptStore transcripts, ILo
     /// <summary>An organize.json that cannot be read counts as empty, so one damaged file never breaks the lists; the next save replaces it.</summary>
     public async Task<RecordingOrganization> GetAsync(Guid id, CancellationToken ct)
     {
-        var path = OrganizationPath(id);
         try
         {
-            return await JsonFiles.ReadAsync<RecordingOrganization>(path, ct) ?? RecordingOrganization.Empty;
+            return await ReadAsync(id, ct);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            log.LogWarning("Ignoring unreadable {File}: {Reason}", path, ex.Message);
+            log.LogWarning("Ignoring unreadable {File}: {Reason}", OrganizationPath(id), ex.Message);
             return RecordingOrganization.Empty;
         }
     }
 
+    /// <param name="change">Always receives non-null lists. Only a corrupt file is replaced; if the file merely cannot be read right now
+    /// (locked, no access) the exception propagates and nothing is written, so a transient failure never wipes what the user saved.</param>
+    /// <exception cref="DirectoryNotFoundException">The recording's folder is gone, e.g. deleted while this call waited for the lock.</exception>
     public async Task<RecordingOrganization> UpdateAsync(Guid id, Func<RecordingOrganization, RecordingOrganization> change, CancellationToken ct)
     {
         var gate = gates.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            var next = change(await GetAsync(id, ct));
+            var next = change(await ReadOrEmptyIfCorruptAsync(id, ct));
             await JsonFiles.WriteAsync(OrganizationPath(id), next, ct);
             return next;
         }
@@ -93,6 +95,26 @@ public sealed class OrganizerStore(string root, TranscriptStore transcripts, ILo
         {
             gate.Release();
         }
+    }
+
+    private async Task<RecordingOrganization> ReadOrEmptyIfCorruptAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadAsync(id, ct);
+        }
+        catch (JsonException ex)
+        {
+            log.LogWarning("Replacing corrupt {File}: {Reason}", OrganizationPath(id), ex.Message);
+            return RecordingOrganization.Empty;
+        }
+    }
+
+    /// <summary>A file that is valid JSON but lacks a member deserializes it as null, whatever the record's types say.</summary>
+    private async Task<RecordingOrganization> ReadAsync(Guid id, CancellationToken ct)
+    {
+        var org = await JsonFiles.ReadAsync<RecordingOrganization>(OrganizationPath(id), ct) ?? RecordingOrganization.Empty;
+        return org with { TagIds = org.TagIds ?? [], Note = org.Note ?? "" };
     }
 
     /// <summary>The recording's organization as the UI should see it: ids missing from the catalog are dropped, order kept.</summary>

@@ -58,6 +58,18 @@ public sealed record RetryRequest(RetryMode Mode);
 
 public sealed record OrganizationUpdate(string? ColorId, List<string>? TagIds, string? Note);
 
+/// <param name="SetColor">False leaves every color alone (ColorId is then ignored); true writes <paramref name="ColorId"/>, null meaning "remove the color".</param>
+/// <param name="AddTagIds">Applied before <paramref name="RemoveTagIds"/>, so an id in both ends up removed.</param>
+public sealed record BulkOrganizeRequest(List<Guid> Ids, bool SetColor, string? ColorId, List<string>? AddTagIds, List<string>? RemoveTagIds);
+
+/// <param name="NotFound">Ids that match no recording, including ones deleted while the request ran.</param>
+public sealed record BulkOrganizeResult(IReadOnlyList<Guid> Updated, IReadOnlyList<Guid> NotFound);
+
+public sealed record BulkDeleteRequest(List<Guid> Ids);
+
+/// <param name="Skipped">Recordings still being processed; they are left untouched.</param>
+public sealed record BulkDeleteResult(IReadOnlyList<Guid> Deleted, IReadOnlyList<Guid> Skipped, IReadOnlyList<Guid> NotFound);
+
 public static class TranscriptEndpoints
 {
     private const int MaxPhrases = 500;
@@ -72,6 +84,9 @@ public static class TranscriptEndpoints
         group.MapGet("/{id:guid}", GetAsync);
         group.MapPut("/{id:guid}/document", UpdateDocumentAsync);
         group.MapPut("/{id:guid}/organization", UpdateOrganizationAsync);
+        // Literal routes: "{id:guid}" cannot match them, so they never compete with the per-recording routes.
+        group.MapPost("/organization/bulk", BulkOrganizeAsync);
+        group.MapPost("/bulk-delete", BulkDeleteAsync);
         group.MapPost("/{id:guid}/retry", RetryAsync);
         group.MapDelete("/{id:guid}", DeleteAsync);
         group.MapGet("/{id:guid}/audio", GetAudioAsync);
@@ -215,6 +230,71 @@ public static class TranscriptEndpoints
 
         await organizer.UpdateAsync(id, _ => new RecordingOrganization(update.ColorId, tagIds, update.Note ?? ""), ct);
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// One request for the whole selection. The catalog is checked once, before any recording is touched, so a bad id fails
+    /// the request as a whole; after that each recording is updated on its own and is idempotent, so a repeat is safe.
+    /// </summary>
+    private static async Task<IResult> BulkOrganizeAsync(BulkOrganizeRequest request, TranscriptStore store, OrganizerStore organizer, CancellationToken ct)
+    {
+        var ids = (request.Ids ?? []).Distinct().ToList();
+        if (ids.Count == 0) return Problem(StatusCodes.Status400BadRequest, "Kayıt seçilmedi.");
+
+        var add = (request.AddTagIds ?? []).Distinct().ToList();
+        var remove = (request.RemoveTagIds ?? []).Distinct().ToList();
+        var colorId = request.SetColor ? request.ColorId : null;
+        if (OrganizationRules.Check(await organizer.GetCatalogAsync(ct), colorId, add.Concat(remove), note: null) is { } error)
+            return Problem(StatusCodes.Status400BadRequest, error);
+
+        var updated = new List<Guid>();
+        var notFound = new List<Guid>();
+        foreach (var id in ids)
+        {
+            if (await store.GetMetaAsync(id, ct) is null)
+            {
+                notFound.Add(id);
+                continue;
+            }
+
+            try
+            {
+                await organizer.UpdateAsync(id, org => org with
+                {
+                    ColorId = request.SetColor ? colorId : org.ColorId,
+                    // Union keeps the existing order and appends the new ids; removing last makes an id in both lists end up removed.
+                    TagIds = org.TagIds.Union(add).Except(remove).ToList(),
+                }, ct);
+                updated.Add(id);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // Deleted between the check above and the write.
+                notFound.Add(id);
+            }
+        }
+        return Results.Ok(new BulkOrganizeResult(updated, notFound));
+    }
+
+    private static async Task<IResult> BulkDeleteAsync(BulkDeleteRequest request, TranscriptStore store, CancellationToken ct)
+    {
+        var ids = (request.Ids ?? []).Distinct().ToList();
+        if (ids.Count == 0) return Problem(StatusCodes.Status400BadRequest, "Kayıt seçilmedi.");
+
+        var deleted = new List<Guid>();
+        var skipped = new List<Guid>();
+        var notFound = new List<Guid>();
+        foreach (var id in ids)
+        {
+            if (await store.GetMetaAsync(id, ct) is not { } meta) notFound.Add(id);
+            else if (IsProcessing(meta)) skipped.Add(id);
+            else
+            {
+                await store.DeleteAsync(id, ct);
+                deleted.Add(id);
+            }
+        }
+        return Results.Ok(new BulkDeleteResult(deleted, skipped, notFound));
     }
 
     private static async Task<IResult> RetryAsync(
