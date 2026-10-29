@@ -106,10 +106,13 @@ export class FilterBar {
   /** What the search box shows. It runs ahead of `query().q` while typing, so the URL catching up never rewrites it. */
   protected readonly search = signal('');
   /**
-   * Every query this bar wrote since the last outside change, as URL text. The list sends each one back once the URL commits;
-   * those echoes (which may lag behind newer typing, or drop blank search text) are ours. Anything else came from outside.
+   * URL form of the queries this bar wrote that the list has not sent back yet, oldest first. The list sends each one back once its
+   * navigation commits (possibly late, or without a blank search the URL drops); a query that matches none of them came from outside.
    */
-  private readonly written = new Set<string>();
+  private readonly pending: string[] = [];
+  /** URL form of the last query known to be in the URL: the one the bar was given, or the last echo. */
+  private confirmed: string | null = null;
+  private lastWritten: ListQuery | null = null;
 
   /** Ids that left the catalog count as absent: a recording pointing at one has no color / no tag. */
   private readonly counts = computed(() => {
@@ -175,18 +178,31 @@ export class FilterBar {
     effect(() => {
       const query = this.query();
       untracked(() => {
-        if (this.written.has(queryKey(query))) return;
-        // Replaced from outside ("Filtreleri temizle", back button): what is typed or pending is obsolete.
-        this.written.clear();
-        clearTimeout(this.searchTimer);
-        this.search.set(query.q);
+        if (query === this.lastWritten) return; // the bar's own write, seen at once
+        const key = queryKey(query);
+        const echo = this.pending.indexOf(key);
+        if (echo >= 0) {
+          // Our write came back; older ones were superseded and will not.
+          this.pending.splice(0, echo + 1);
+          this.confirmed = key;
+        } else if (key !== this.confirmed) {
+          // Replaced from outside ("Filtreleri temizle", back button): what is typed or pending is obsolete.
+          this.pending.length = 0;
+          this.confirmed = key;
+          clearTimeout(this.searchTimer);
+          this.search.set(query.q);
+        }
       });
     });
   }
 
   private write(change: (q: ListQuery) => ListQuery): void {
     const next = change(this.query());
-    this.written.add(queryKey(next));
+    const key = queryKey(next);
+    // Back to what the URL already has: no navigation happens, so nothing is coming back and older writes are moot.
+    if (key === this.confirmed) this.pending.length = 0;
+    else this.pending.push(key);
+    this.lastWritten = next;
     this.query.set(next);
   }
 

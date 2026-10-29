@@ -291,6 +291,41 @@ describe('FilterBar', () => {
         expect(searchBox(fixture).value).toBe('');
       });
 
+      it('still notices it after the bar itself toggled a color on and off', async () => {
+        const fixture = await render();
+        const el = fixture.nativeElement as HTMLElement;
+        const sync = (query: ListQuery) => {
+          // The list sends back what the bar wrote once the URL commits.
+          fixture.componentRef.setInput('query', query);
+          TestBed.tick();
+        };
+        const pressed = { ...EMPTY_QUERY, colors: ['onemli'] };
+
+        await click(fixture, 'Önemli');
+        sync(pressed);
+        await click(fixture, 'Önemli');
+        sync(EMPTY_QUERY);
+        await click(fixture, 'Yapılacak');
+        sync({ ...EMPTY_QUERY, colors: ['yapilacak'] });
+
+        vi.useFakeTimers();
+        const input = el.querySelector<HTMLInputElement>('input[aria-label="Kayıtlarda ara"]')!;
+        const emitted: string[] = [];
+        fixture.componentInstance.query.subscribe((q) => emitted.push(q.q));
+        input.value = 'abc';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+
+        // "Filtreleri temizle" within 250 ms: an outside query equal to a state the bar wrote earlier.
+        fixture.componentRef.setInput('query', EMPTY_QUERY);
+        TestBed.tick();
+        await vi.advanceTimersByTimeAsync(500);
+
+        expect(input.value).toBe('');
+        expect(emitted).toEqual([]);
+        expect(fixture.componentInstance.query().q).toBe('');
+      });
+
       it('does so even when the search text of the query did not change', async () => {
         const fixture = await render({ ...EMPTY_QUERY, colors: ['onemli'] });
         vi.useFakeTimers();
