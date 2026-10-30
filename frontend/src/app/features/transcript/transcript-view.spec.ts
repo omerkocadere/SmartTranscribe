@@ -123,6 +123,20 @@ describe('TranscriptView', () => {
     expect(http.expectOne(PUT).request.body.note).toBe('dışa aktarmadan önce');
   });
 
+  it('sets the big title in a line taller than the font, so the dots of Ü, İ and Ö are not cut off by its truncation', async () => {
+    const { el } = await open(detail({ name: 'Ünal Bey' }));
+    const title = el.querySelector('header h1')!;
+    expect(title.classList).toContain('truncate');
+    expect(title.classList).toContain('leading-tight');
+  });
+
+  it('sticks the audio bar to the top of its scroll area, at a distance a screen can set (the drawer sets none)', async () => {
+    const { el } = await open(detail());
+    const bar = el.querySelector('app-audio-bar')!;
+    expect(bar.classList).toContain('sticky');
+    expect(bar.classList).toContain('top-[var(--view-sticky-top,0.75rem)]');
+  });
+
   it('gives each fact of the recording its own item, with no leading dot, so a narrow line breaks between facts', async () => {
     const { el } = await open(detail({ durationSeconds: 334.4, estimatedCostUsd: 0.0093 }));
 

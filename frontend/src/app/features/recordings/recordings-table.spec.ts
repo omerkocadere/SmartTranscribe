@@ -850,6 +850,12 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         return opened;
       };
 
+      it('has the audio bar stick right under its header (the page keeps a gap above it, where text would show through in the drawer)', async () => {
+        await openTwo();
+        const article = drawer()!.querySelector('article')!;
+        expect(article.classList).toContain('[--view-sticky-top:0px]');
+      });
+
       it('shows the whole recording view, and Back closes it', async () => {
         const { rows, router, settle } = await open('/');
         rows()[1].querySelectorAll('td')[4].click();

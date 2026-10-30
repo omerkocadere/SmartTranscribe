@@ -70,7 +70,7 @@ const TEXT_FIELDS = 'textarea, [contenteditable="true"], input:not([readonly], [
 
       <!-- The drawer's header and padding take more of the window height than a page's: the view's sticky column needs to know. -->
       <!-- An article: the view's <header> is then the recording's own, not a second page banner (the drawer has no <main> around it). -->
-      <article class="[--view-chrome:11.5rem]" [attr.aria-label]="label()" [attr.aria-busy]="item() ? null : 'true'">
+      <article class="[--view-chrome:11.5rem] [--view-sticky-top:0px]" [attr.aria-label]="label()" [attr.aria-busy]="item() ? null : 'true'">
         @if (item(); as item) {
           <app-transcript-view [id]="item.id" [showTitle]="false" (organizationSaved)="saved.emit($event)" />
         } @else {

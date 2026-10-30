@@ -62,7 +62,8 @@ const NO_MOTION = 'animate-none!';
       <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div class="min-w-0">
           @if (showTitle()) {
-            <h1 class="truncate font-display text-4xl text-surface-0 md:text-5xl">{{ d.name }}</h1>
+            <!-- leading-tight: the tall serif capitals' dots (Ü, İ, Ö) would be cut off by the truncation in a line as high as the font. -->
+            <h1 class="truncate font-display text-4xl leading-tight text-surface-0 md:text-5xl">{{ d.name }}</h1>
           }
           <!-- Each fact is a unit of its own, so a narrow screen breaks the line between facts, never inside one; a gap, not a dot, parts them. -->
           <p data-meta class="flex flex-wrap gap-x-5 gap-y-1 font-mono text-sm text-surface-400" [class.mt-2]="showTitle()">
@@ -134,7 +135,7 @@ const NO_MOTION = 'animate-none!';
         }
 
         @if (d.audioUrl) {
-          <app-audio-bar class="sticky top-3 z-10 mb-6" [src]="d.audioUrl" (timeChange)="state.setCurrentTime($event)" />
+          <app-audio-bar class="sticky top-[var(--view-sticky-top,0.75rem)] z-10 mb-6" [src]="d.audioUrl" (timeChange)="state.setCurrentTime($event)" />
         }
 
         @if (state.saveState() === 'conflict') {
