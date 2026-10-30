@@ -51,8 +51,12 @@ export class TranscriptState {
   readonly connectionLost = signal(false);
   private failedPolls = 0;
 
+  /** The screen was left: nothing is armed again from here on (the recording drawer opens and closes all the time). */
+  private destroyed = false;
+
   constructor() {
     inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
       clearTimeout(this.pollHandle);
       clearTimeout(this.saveHandle);
       // Leaving the page must not drop edits still waiting for the debounce; the request outlives the page.
@@ -105,8 +109,8 @@ export class TranscriptState {
   }
 
   private async flush(): Promise<void> {
-    // One save at a time; edits made meanwhile go out with the next one.
-    if (this.saving) return this.scheduleSave();
+    // One save at a time; edits made meanwhile go out with the next one (once the screen is gone, as soon as this one is through).
+    if (this.saving) return this.destroyed ? undefined : this.scheduleSave();
     if (!this.dirtyBlocks.size && !this.speakersDirty) return;
 
     const ids = [...this.dirtyBlocks];
@@ -125,7 +129,9 @@ export class TranscriptState {
       await lastValueFrom(this.api.updateDocument(this.id, body), { defaultValue: undefined });
       this.saveState.set(this.dirtyBlocks.size || this.speakersDirty ? 'pending' : 'saved');
     } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 409) {
+      if (this.destroyed) {
+        // The last try as the screen was left: there is nobody to retry for, and nothing to regenerate or show.
+      } else if (error instanceof HttpErrorResponse && error.status === 409) {
         this.saveState.set('conflict');
         this.messages.add({ severity: 'warn', summary: 'Kaydedilmedi', detail: 'Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.' });
         void this.refresh();
@@ -138,6 +144,8 @@ export class TranscriptState {
       }
     } finally {
       this.saving = false;
+      // Edits that came in while this save was on its way, and the screen was left since: they have no timer to wait for.
+      if (this.destroyed && (this.dirtyBlocks.size || this.speakersDirty)) void this.flush();
     }
   }
 
@@ -167,12 +175,14 @@ export class TranscriptState {
     clearTimeout(this.pollHandle);
     try {
       const detail = await lastValueFrom(this.api.get(this.id));
+      if (this.destroyed) return;
       this.loadError.set(false);
       this.connectionLost.set(false);
       this.failedPolls = 0;
       this.load(detail);
       if (isInProgress(detail.status)) this.pollHandle = setTimeout(() => void this.refresh(), POLL_MS);
     } catch {
+      if (this.destroyed) return;
       const last = this.detail();
       if (last && isInProgress(last.status)) {
         // The backend may be restarting; the job resumes there, so keep asking instead of freezing the page.
@@ -205,6 +215,7 @@ export class TranscriptState {
   private async sendRetry(mode: RetryMode): Promise<void> {
     try {
       const summary = await lastValueFrom(this.api.retry(this.id, mode));
+      if (this.destroyed) return;
       this.load({ ...summary, document: null, audioUrl: this.detail()?.audioUrl ?? null });
       this.pollHandle = setTimeout(() => void this.refresh(), POLL_MS);
     } catch {

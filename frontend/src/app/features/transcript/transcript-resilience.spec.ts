@@ -75,4 +75,58 @@ describe('TranscriptState resilience', () => {
 
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Döküm yeniden oluşturuluyor; düzenlemeler kaydedilmedi.' }));
   });
+
+  describe('after the page is left (the recording drawer opens and closes all the time)', () => {
+    it('does not poll again when it was left while a poll was on its way', async () => {
+      const { injector, state } = pageScopedState();
+      state.connect('abc');
+      const poll = http.expectOne('/api/transcripts/abc');
+
+      injector.destroy();
+      poll.flush({ ...detail(), status: 'transcribing', document: null });
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      http.expectNone('/api/transcripts/abc');
+    });
+
+    it('does not retry a save that failed as the page was left', async () => {
+      const { injector, state } = pageScopedState();
+      state.load(detail());
+      state.setBlockText('b00001', 'Son düzeltme');
+
+      injector.destroy();
+      http.expectOne(DOC_URL).flush(null, { status: 404, statusText: 'Not Found' });
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      http.expectNone(DOC_URL);
+    });
+
+    it('does not start polling when a save as the page was left finds the transcript regenerating', async () => {
+      const { injector, state } = pageScopedState();
+      state.load(detail());
+      state.setBlockText('b00001', 'x');
+
+      injector.destroy();
+      http.expectOne(DOC_URL).flush(null, { status: 409, statusText: 'Conflict' });
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      http.expectNone('/api/transcripts/abc');
+    });
+
+    it('still sends an edit that was waiting behind a save that was on its way when the page was left', async () => {
+      const { injector, state } = pageScopedState();
+      state.load(detail());
+      state.setBlockText('b00001', 'ilk');
+      const first = state.flushNow();
+      const firstRequest = http.expectOne(DOC_URL);
+      state.setBlockText('b00002', 'ikinci');
+
+      injector.destroy();
+      firstRequest.flush(null);
+      await first;
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(http.expectOne(DOC_URL).request.body.blocks).toEqual([{ id: 'b00002', speakerKey: 'S2', text: 'ikinci' }]);
+    });
+  });
 });
