@@ -53,6 +53,18 @@ describe('SmartPreset', () => {
     expect(tag.color).toBe('{surface.100}');
   });
 
+  it('draws the edge of menus, popovers and dropdown panels clearly against the rows they open over (3:1, WCAG 1.4.11)', () => {
+    const overlay = (SmartPreset as unknown as { semantic: { overlay: Record<string, { borderColor: string; shadow: string }> } }).semantic.overlay;
+    const stone = (Aura as unknown as { primitive: { stone: Record<number, string> } }).primitive.stone;
+    // The rows, and the panels' own fill, are surface-900.
+    expect(contrast(stone[500], stone[900])).toBeGreaterThanOrEqual(3);
+    for (const kind of ['select', 'popover']) {
+      expect(overlay[kind].borderColor).toBe('{surface.500}');
+      // One shadow, as the theme drops a comma list.
+      expect(overlay[kind].shadow).not.toContain(',');
+    }
+  });
+
   it('draws the focus ring 2px wide, as the table rows do', () => {
     const semantic = (SmartPreset as unknown as { semantic: { focusRing: { width: string } } }).semantic;
     expect(semantic.focusRing.width).toBe('2px');

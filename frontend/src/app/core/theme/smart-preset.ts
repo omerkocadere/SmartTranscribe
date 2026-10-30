@@ -12,6 +12,12 @@ export const SmartPreset = definePreset(Aura, {
     // Aura's small fields and buttons (size="small") have 0.75rem text; the smallest text in the app is text-sm (0.875rem).
     // They keep their smaller padding.
     formField: { sm: { fontSize: '0.875rem' } },
+    // Aura's menus, popovers and dropdown panels have the table's own color (surface-900) with a surface-700 line, 1.7:1 against it: on a
+    // list they blend into the rows behind. A clearer line (3.6:1) and a shadow that shows on dark. One shadow: see the tooltip below.
+    overlay: {
+      select: { borderColor: '{surface.500}', shadow: '0 12px 32px rgb(0 0 0 / 0.7)' },
+      popover: { borderColor: '{surface.500}', shadow: '0 12px 32px rgb(0 0 0 / 0.7)' },
+    },
     // Aura's focus ring is 1px: too thin to find on a dark page when tabbing through a table. 2px, as the rows' own outline.
     focusRing: { width: '2px' },
     primary: {
