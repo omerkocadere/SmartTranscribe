@@ -173,7 +173,12 @@ export class OrganizePanel {
 
   protected readonly counterFrom = COUNTER_FROM;
   /** A chip's remove icon is a focusable button; PrimeNG names it "Kaldır" for every tag, which says nothing about what goes. */
-  protected readonly chipPt = { pcChip: { removeIcon: { 'aria-label': 'Etiketi kaldır' } } };
+  protected readonly chipPt = {
+    pcChip: { removeIcon: { 'aria-label': 'Etiketi kaldır' } },
+    // The tick box of each option holds a focusable input (tabindex -1) inside the option, which is already the control: axe
+    // nested-interactive. The option takes the click; the box is drawn without its input.
+    pcOptionCheckbox: { input: { class: 'hidden!' } },
+  };
 
   /** What is typed in the tag filter right now. */
   protected readonly typedTag = signal('');

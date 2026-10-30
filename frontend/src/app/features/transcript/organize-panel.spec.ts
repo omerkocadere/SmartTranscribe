@@ -382,6 +382,18 @@ describe('OrganizePanel', () => {
     await settle(fixture);
   });
 
+  it('draws the tick box of an option without its own input: an option is the control, a focusable input inside it fails axe (nested-interactive)', async () => {
+    const { el, fixture } = await render();
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+    tags.show();
+    await settle(fixture);
+    const inputs = Array.from(el.querySelectorAll<HTMLInputElement>('li[role="option"] input.p-checkbox-input'));
+    expect(inputs.length).toBeGreaterThan(0);
+    inputs.forEach(input => expect(input.classList).toContain('hidden!'));
+    tags.hide();
+    await settle(fixture);
+  });
+
   it('gives focus back to the search field once a tag is created, since the button that was pressed is gone', async () => {
     const { el, fixture } = await render();
     const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
