@@ -151,8 +151,8 @@ export class OrganizationDraft {
     } finally {
       this.saving = false;
     }
-    // Even after the page is left: a list opened meanwhile has to pick the change up.
-    if (ok) this.events.notifySaved();
+    // Even after the page or the drawer is left: a list open meanwhile shows the change on its row (it is the app-wide instance).
+    if (ok) this.events.notifySaved({ id, ...body });
 
     if (this.destroyed) return;
     if (id !== this.id) {

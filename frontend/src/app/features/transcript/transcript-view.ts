@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, ElementRef, inject, input, OnInit, output, untracked, viewChild } from '@angular/core';
-import { ExportFormat, OrganizationUpdate } from '@core/api/models';
+import { Component, computed, effect, ElementRef, inject, input, OnInit, untracked, viewChild } from '@angular/core';
+import { ExportFormat } from '@core/api/models';
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { formatClock } from '@core/format/time';
 import { Message } from 'primeng/message';
@@ -177,8 +177,6 @@ export class TranscriptView implements OnInit {
   readonly id = input.required<string>();
   /** The recording's name as the big title; off where something else (the drawer's header) already says it. */
   readonly showTitle = input(true);
-  /** The recording's color, tags and note as just saved, so a list around the view can show them on its row at once. */
-  readonly organizationSaved = output<{ id: string } & OrganizationUpdate>();
 
   protected readonly state = inject(TranscriptState);
   private readonly draft = inject(OrganizationDraft);
@@ -201,12 +199,6 @@ export class TranscriptView implements OnInit {
     effect(() => {
       const d = this.state.detail();
       if (d) untracked(() => this.draft.init(d.id, d));
-    });
-
-    effect(() => {
-      if (this.draft.saveState() !== 'saved') return;
-      const value = this.draft.value();
-      untracked(() => this.organizationSaved.emit({ id: this.id(), ...value }));
     });
 
     // Keep the spoken block in view while playing, unless the user is scrolling by hand.

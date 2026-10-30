@@ -1042,6 +1042,31 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         http.expectNone('/api/transcripts');
       });
 
+      it('shows a note on its row when the drawer is closed before the note was sent: the save that goes out as it is destroyed still reaches the list', async () => {
+        const { rows, settle, router } = await openTwo();
+        await vi.waitFor(() => expect(drawerButton('+ Not ekle')).toBeDefined());
+        drawerButton('+ Not ekle')!.click();
+        await settle();
+        const field = drawer()!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Not"]')!;
+        field.value = 'Kapanırken giden not';
+        field.dispatchEvent(new Event('input'));
+        // Nothing has gone out yet (the note waits 800 ms for more typing) when the drawer is closed.
+        http.expectNone('/api/transcripts/2/organization');
+
+        await router.navigateByUrl('/');
+        await settle();
+        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+
+        const put = await vi.waitFor(() => http.expectOne('/api/transcripts/2/organization'));
+        expect(put.request.body.note).toBe('Kapanırken giden not');
+        put.flush(null);
+        await settle();
+        await settle();
+
+        expect(rows()[1].querySelector('[data-note-icon]')!.getAttribute('aria-label')).toBe('Not: Toplantı: Kapanırken giden not');
+        http.expectNone('/api/transcripts');
+      });
+
       it('closes with Esc before the selection is let go, and gives focus back to its row', async () => {
         const { rows, el, settle, router } = await open('/');
         // jsdom's history does not travel; going back is what the router would then do.

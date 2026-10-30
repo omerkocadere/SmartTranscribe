@@ -1,7 +1,6 @@
 import { Component, computed, ElementRef, inject, input, output, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { OrganizationUpdate, TranscriptSummary } from '@core/api/models';
-import { OrganizationEvents } from '@core/organizer/organization-events';
+import { TranscriptSummary } from '@core/api/models';
 import { ReducedMotion } from '@core/ui/reduced-motion';
 import { ButtonDirective } from 'primeng/button';
 import { Drawer } from 'primeng/drawer';
@@ -19,7 +18,8 @@ const TEXT_FIELDS = 'textarea, [contenteditable="true"], input:not([readonly], [
 /**
  * A recording opened from the list without leaving it: a big drawer from the right that holds the whole recording view
  * (header, audio, conversation with its editing, organize card, speakers). The list stays where it was; the color, tags and
- * note saved here are handed to the list to show on the row in place.
+ * note saved here reach it through the app-wide `OrganizationEvents`, which shows them on the row in place, also when the last
+ * save only goes out as the drawer closes.
  *
  * The view is created when the drawer opens and destroyed when it closes: closing saves what is still waiting and stops the audio.
  * The drawer can open before the list has its recording (a reload of the address): it waits with a skeleton, and the view takes
@@ -28,10 +28,6 @@ const TEXT_FIELDS = 'textarea, [contenteditable="true"], input:not([readonly], [
 @Component({
   selector: 'app-recording-drawer',
   imports: [Drawer, ButtonDirective, RouterLink, Skeleton, TranscriptSkeleton, TranscriptView],
-  providers: [
-    // The list patches its own row from `saved`; the app-wide signal would make it fetch the whole list again.
-    { provide: OrganizationEvents, useFactory: () => new OrganizationEvents() },
-  ],
   host: {
     // The drawer's own Escape handling is off: it would close the drawer under an edit or an open dropdown that Escape belongs to.
     '(document:keydown.escape)': 'onEscape($event)',
@@ -72,7 +68,7 @@ const TEXT_FIELDS = 'textarea, [contenteditable="true"], input:not([readonly], [
       <!-- An article: the view's <header> is then the recording's own, not a second page banner (the drawer has no <main> around it). -->
       <article class="[--view-chrome:11.5rem] [--view-sticky-top:0px]" [attr.aria-label]="label()" [attr.aria-busy]="item() ? null : 'true'">
         @if (item(); as item) {
-          <app-transcript-view [id]="item.id" [showTitle]="false" (organizationSaved)="saved.emit($event)" />
+          <app-transcript-view [id]="item.id" [showTitle]="false" />
         } @else {
           <app-transcript-skeleton [showTitle]="false" />
         }
@@ -87,8 +83,6 @@ export class RecordingDrawer {
   readonly item = input<TranscriptSummary | null>(null);
   /** The drawer is gone (closed with its button, Esc or a click outside). */
   readonly closed = output<void>();
-  /** Color, tags and note as saved: the list shows them on the row without fetching anything. */
-  readonly saved = output<{ id: string } & OrganizationUpdate>();
 
   /** Wide enough for the conversation and the 22 rem side column side by side; the whole width on a phone. */
   protected readonly drawerStyle = { width: 'min(94vw, 90rem)' };

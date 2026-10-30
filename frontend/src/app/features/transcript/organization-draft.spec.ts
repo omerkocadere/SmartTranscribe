@@ -228,6 +228,26 @@ describe('OrganizationDraft', () => {
     expect(http.expectOne(URL).request.body).toEqual({ colorId: null, tagIds: [], note: 'çıkarken' });
   });
 
+  it('tells the lists what was saved, for the recording it was saved for, also when the page was left before the save came back', async () => {
+    const events = TestBed.inject(OrganizationEvents);
+    draft.setColor('yapildi');
+    http.expectOne(URL).flush(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.last()).toEqual({ id: 'abc', colorId: 'yapildi', tagIds: ['unal'], note: 'ilk' });
+
+    const injector = createEnvironmentInjector([OrganizationDraft], TestBed.inject(EnvironmentInjector));
+    const pageDraft = injector.get(OrganizationDraft);
+    pageDraft.init('xyz', summary('ready', { id: 'xyz' }));
+    pageDraft.setNote('çıkarken');
+    const before = events.saved();
+    injector.destroy();
+    http.expectOne('/api/transcripts/xyz/organization').flush(null);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(events.saved()).toBe(before + 1);
+    expect(events.last()).toEqual({ id: 'xyz', colorId: null, tagIds: [], note: 'çıkarken' });
+  });
+
   it('after the page is left a failed save is not retried', async () => {
     const injector = createEnvironmentInjector([OrganizationDraft], TestBed.inject(EnvironmentInjector));
     const pageDraft = injector.get(OrganizationDraft);

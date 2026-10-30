@@ -441,7 +441,7 @@ interface Row {
 
     <!-- Created when it opens (?kayit=<id>), gone when it closes. It opens while the list is still on its way, with a skeleton for the recording. -->
     @if (drawerShown(); as id) {
-      <app-recording-drawer [id]="id" [item]="drawerItem()" (closed)="closeDrawer()" (saved)="patchRow($event)" />
+      <app-recording-drawer [id]="id" [item]="drawerItem()" (closed)="closeDrawer()" />
     }
 
     <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" (closed)="manageClosed()" />
@@ -655,14 +655,19 @@ export class RecordingsTable {
       });
     });
 
-    // A color, tag or note saved on a recording page after this list loaded (the page's last save can finish late).
+    // A color, tag or note saved after this list loaded: on a recording page, or in the drawer (its last save can finish after
+    // the drawer is gone). It says what it wrote, which shows on the row at once; one that does not say makes the list fetch.
     const events = inject(OrganizationEvents);
     let seen = events.saved();
     effect(() => {
       const saved = events.saved();
       if (saved === seen) return;
       seen = saved;
-      untracked(() => this.list.reload());
+      untracked(() => {
+        const organization = events.last();
+        if (organization) this.patchRow(organization);
+        else this.list.reload();
+      });
     });
 
     // The recording page leads back to this very list: filters, search, sort and page included.
@@ -835,8 +840,8 @@ export class RecordingsTable {
     return Array.from(host?.querySelectorAll<HTMLElement>('tr[data-id]') ?? []).find((row) => row.dataset['id'] === id) ?? null;
   }
 
-  /** What the drawer saved, shown on its row at once: nothing is fetched. */
-  protected patchRow({ id, ...organization }: { id: string } & OrganizationUpdate): void {
+  /** What was saved (in the drawer, or on a recording page), shown on its row at once: nothing is fetched. */
+  private patchRow({ id, ...organization }: { id: string } & OrganizationUpdate): void {
     this.list.update((items) => items?.map((t) => (t.id === id ? { ...t, ...organization } : t)));
   }
 
