@@ -22,6 +22,11 @@ body {
   min-height: 100%;
 }
 
+/* The scrollbar's room is always kept, so the page does not jump sideways when a list gets short (no scrollbar) or long again. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   background: var(--p-surface-950);
@@ -50,4 +55,12 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .rec-dot { animation: none; }
+
+  /* Overlays (drawer, dialogs, menus, tooltips, toasts) appear and go at once, and the page does not glide when it scrolls.
+     Loading spinners and the route bar keep moving: they are how the page says it is busy. */
+  .p-drawer, .p-dialog, .p-popover, .p-select-overlay, .p-multiselect-overlay, .p-datatable-filter-overlay, .p-tooltip, .p-toast-message, .p-menu {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  html { scroll-behavior: auto !important; }
 }
