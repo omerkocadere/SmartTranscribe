@@ -28,6 +28,7 @@ type TagState = 'true' | 'false' | 'mixed';
           type="text"
           class="w-full"
           autocomplete="off"
+          placeholder="Etiket ara ya da oluştur"
           aria-label="Etiket ara ya da oluştur"
           [value]="text()"
           (input)="text.set($any($event.target).value)"

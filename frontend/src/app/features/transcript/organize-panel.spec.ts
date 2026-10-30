@@ -368,6 +368,42 @@ describe('OrganizePanel', () => {
     await settle(fixture);
   });
 
+  it('says what the tag search field is for, and puts the cursor in it when the picker opens', async () => {
+    const { el, fixture } = await render();
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+    tags.show();
+    await settle(fixture);
+    const filter = el.querySelector<HTMLInputElement>('input.p-multiselect-filter')!;
+    // Not an empty box: it finds a tag and makes one.
+    expect(filter.getAttribute('placeholder')).toBe('Etiket ara ya da oluştur');
+    // A typed name must land in the search, not in the picker's own hidden input (where a space would switch a tag off).
+    expect(tags.autofocusFilter()).toBe(true);
+    tags.hide();
+    await settle(fixture);
+  });
+
+  it('gives focus back to the search field once a tag is created, since the button that was pressed is gone', async () => {
+    const { el, fixture } = await render();
+    const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+    tags.show();
+    await settle(fixture);
+    const filter = el.querySelector<HTMLInputElement>('input.p-multiselect-filter')!;
+    filter.value = 'Acil';
+    filter.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    [...el.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('"Acil" etiketini oluştur'))!.click();
+    http.expectOne(TAGS).flush({ id: 'acil', name: 'Acil' });
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/organizer').flush({ ...CATALOG, tags: [...CATALOG.tags, { id: 'acil', name: 'Acil' }] });
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(PUT).flush(null);
+    await settle(fixture);
+
+    expect(document.activeElement).toBe(el.ownerDocument.querySelector('.p-multiselect-overlay input[role="searchbox"]'));
+    tags.hide();
+    await settle(fixture);
+  });
+
   it('does not offer to create a name a tag already has', async () => {
     const { el, fixture } = await render();
     const tags = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;

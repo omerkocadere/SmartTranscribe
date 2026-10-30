@@ -74,6 +74,12 @@ describe('TagMenu', () => {
     expect(boxes()).toEqual([]);
   });
 
+  it('says in the search field itself what it is for, not only to assistive technology', async () => {
+    const { open, search } = await render();
+    await open();
+    expect(search().getAttribute('placeholder')).toBe('Etiket ara ya da oluştur');
+  });
+
   it('lists every tag of the catalog by name, Turkish order', async () => {
     const { open, labels, nameOf } = await render();
     await open();

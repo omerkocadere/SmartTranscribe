@@ -80,6 +80,8 @@ interface ColorOption {
             optionValue="id"
             display="chip"
             [filter]="true"
+            [autofocusFilter]="true"
+            filterPlaceHolder="Etiket ara ya da oluştur"
             ariaFilterLabel="Etiket ara"
             [showToggleAll]="false"
             filterLocale="tr-TR"
@@ -249,6 +251,8 @@ export class OrganizePanel {
     try {
       const tag = await this.catalog.createTag(name);
       this.draft.addTag(tag.id);
+      // The button that was pressed is gone with the typed name; focus would fall to the page. The panel is still open: back to its search box.
+      this.host.nativeElement.ownerDocument.querySelector<HTMLInputElement>('.p-multiselect-overlay input[role="searchbox"]')?.focus();
     } catch (error) {
       // A refusal arrives as a plain Error with the server's Turkish message; a failed refresh after the
       // tag was created arrives as the raw HTTP error, whose message is English.
