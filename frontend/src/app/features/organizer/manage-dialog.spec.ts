@@ -623,6 +623,33 @@ describe('ManageDialog', { timeout: 30_000 }, () => {
       await answer(fixture, 'DELETE', '/api/organizer/tags/zeynep', null, { ...CATALOG, tags: CATALOG.tags.slice(1) });
     });
 
+    it('puts focus on the add button of its kind once the delete went through, since the trash button that had it is gone', async () => {
+      const { fixture, byLabel, row } = await open();
+      const ask = vi.spyOn(confirm, 'confirm');
+      byLabel(row('Zeynep'), 'Sil: Zeynep').click();
+
+      ask.mock.calls[0][0].accept!();
+      await answer(fixture, 'DELETE', '/api/organizer/tags/zeynep', null, { ...CATALOG, tags: CATALOG.tags.slice(1) });
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(document.body.querySelector('[data-add="tag"] button'));
+      expect(document.activeElement!.textContent).toContain('+ Yeni etiket');
+    });
+
+    it('gives focus back to the trash button when the delete is declined', async () => {
+      const { byLabel, row } = await open();
+      const ask = vi.spyOn(confirm, 'confirm');
+      const trash = byLabel(row('Zeynep'), 'Sil: Zeynep');
+      trash.focus();
+      trash.click();
+
+      // The confirm dialog took focus meanwhile; "Vazgeç" hands it back.
+      (document.activeElement as HTMLElement | null)?.blur();
+      ask.mock.calls[0][0].reject!();
+
+      expect(document.activeElement).toBe(trash);
+    });
+
     it('words a tag in use as a tag', async () => {
       const { byLabel, row } = await open(CATALOG, [summary('ready', { tagIds: ['is'] })]);
       const ask = vi.spyOn(confirm, 'confirm');

@@ -4,6 +4,7 @@ import { ColorTone, OrganizerColor, OrganizerTag, TranscriptSummary } from '@cor
 import { TranscriptsApi } from '@core/api/transcripts-api';
 import { OrganizerCatalogStore } from '@core/organizer/catalog-store';
 import { TONES } from '@core/organizer/tones';
+import { rememberFocus } from '@core/ui/focus-return';
 import { ReducedMotion } from '@core/ui/reduced-motion';
 import { ConfirmationService } from 'primeng/api';
 import { Button } from 'primeng/button';
@@ -165,6 +166,7 @@ function freeName(base: string, taken: string[]): string {
           <p-button
             type="button"
             class="mt-3 block"
+            data-add="color"
             label="+ Yeni renk"
             severity="secondary"
             size="small"
@@ -204,7 +206,7 @@ function freeName(base: string, taken: string[]): string {
                       <p role="alert" class="mt-1 text-sm text-red-300">{{ message }}</p>
                     }
                   </td>
-                  <td class="align-top text-sm whitespace-nowrap text-surface-400">
+                  <td class="pt-[9px] align-top text-sm whitespace-nowrap text-surface-400">
                     @if (usageLoading()) {
                       <p-skeleton width="4.5rem" height="1rem" [animation]="animation()" />
                     } @else if (row.uses !== null) {
@@ -232,7 +234,7 @@ function freeName(base: string, taken: string[]): string {
           @if (errors()['tags']; as message) {
             <p role="alert" class="mt-2 text-sm text-red-300">{{ message }}</p>
           }
-          <p-button type="button" class="mt-3 block" label="+ Yeni etiket" severity="secondary" size="small" outlined (onClick)="addTag()" />
+          <p-button type="button" class="mt-3 block" data-add="tag" label="+ Yeni etiket" severity="secondary" size="small" outlined (onClick)="addTag()" />
         </section>
       </div>
     </p-dialog>
@@ -422,24 +424,27 @@ export class ManageDialog {
   }
 
   protected confirmDeleteColor(color: OrganizerColor): void {
-    this.confirmDelete('Renk silinsin mi?', color.name, 'renk', this.colorUses(color.id), () =>
+    this.confirmDelete('Renk silinsin mi?', color.name, 'renk', 'color', this.colorUses(color.id), () =>
       this.run('colors', `c:${color.id}`, () => this.catalog.deleteColor(color.id)),
     );
   }
 
   protected confirmDeleteTag(tag: OrganizerTag, uses: number | null): void {
-    this.confirmDelete('Etiket silinsin mi?', tag.name, 'etiket', uses, () =>
+    this.confirmDelete('Etiket silinsin mi?', tag.name, 'etiket', 'tag', uses, () =>
       this.run('tags', `t:${tag.id}`, () => this.catalog.deleteTag(tag.id)),
     );
   }
 
-  private confirmDelete(header: string, name: string, what: string, uses: number | null, accept: () => Promise<unknown>): void {
+  private confirmDelete(header: string, name: string, what: string, kind: 'color' | 'tag', uses: number | null, accept: () => Promise<unknown>): void {
     const message =
       uses === null
         ? `‘${name}’ silinecek. Kayıtlar silinmez, yalnızca bu ${what} kalkar.`
         : uses === 0
           ? `‘${name}’ hiçbir kayıtta kullanılmıyor.`
           : `‘${name}’ ${uses} kayıtta kullanılıyor. Kayıtlar silinmez, yalnızca bu ${what} kalkar.`;
+    // The confirm dialog does not hand focus back, and the trash button that had it is gone once the row is deleted: focus goes to
+    // the button that adds one of the same kind, still in the dialog.
+    const restoreFocus = rememberFocus();
     this.confirm.confirm({
       header,
       message,
@@ -448,7 +453,11 @@ export class ManageDialog {
       rejectLabel: 'Vazgeç',
       acceptButtonProps: { severity: 'danger' },
       rejectButtonProps: { severity: 'secondary', text: true },
-      accept: () => void accept(),
+      accept: () =>
+        void accept().then(() =>
+          afterNextRender(() => document.querySelector<HTMLElement>(`.p-dialog [data-add="${kind}"] button`)?.focus(), { injector: this.injector }),
+        ),
+      reject: () => restoreFocus(),
     });
   }
 
