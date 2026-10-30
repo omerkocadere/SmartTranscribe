@@ -10,8 +10,11 @@ import { TranscriptSkeleton } from '../transcript/transcript-skeleton';
 import { TranscriptView } from '../transcript/transcript-view';
 import { hasOpenOverlay } from './open-overlay';
 
-/** What Escape belongs to while it is typed into: a text field gives its edit up, the drawer stays. */
-const TEXT_FIELDS = 'textarea, [contenteditable="true"], input:not([readonly], [type="checkbox"], [type="radio"], [type="range"], [type="button"])';
+/**
+ * What Escape belongs to while it is typed into: a text field gives its edit up, the drawer stays. The hidden input of a dropdown
+ * (a role="combobox" that nothing can be typed in) is not one: with its panel closed, Escape is the drawer's again.
+ */
+const TEXT_FIELDS = 'textarea, [contenteditable="true"], input:not([readonly], [role="combobox"], [type="checkbox"], [type="radio"], [type="range"], [type="button"])';
 
 /**
  * A recording opened from the list without leaving it: a big drawer from the right that holds the whole recording view

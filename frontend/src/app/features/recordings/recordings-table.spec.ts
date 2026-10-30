@@ -1070,6 +1070,20 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         expect(document.body.querySelector('app-recording-drawer')).not.toBeNull();
       });
 
+      it('closes with Esc while focus is on the hidden input of a dropdown whose panel is closed (the tag picker after its panel went)', async () => {
+        const { settle } = await openTwo();
+        // PrimeNG's multiselect keeps focus on a hidden, not read-only input with role="combobox" once its panel is closed.
+        const combobox = document.createElement('input');
+        combobox.setAttribute('role', 'combobox');
+        drawer()!.append(combobox);
+        combobox.focus();
+
+        combobox.dispatchEvent(escapeEvent());
+        await settle();
+
+        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+      });
+
       it('lets Esc close an open dropdown over the drawer without closing the drawer', async () => {
         const { settle } = await openTwo();
         // A dropdown panel PrimeNG would have opened over the drawer.
@@ -1698,6 +1712,18 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
           expect(page.count()).toBe('1 kayıt seçili');
 
           page.press('Escape');
+          await page.settle();
+          expect(page.count()).toBeNull();
+        });
+
+        it('clears the selection with focus on the hidden input of a closed dropdown, like the page size select', async () => {
+          const page = await openList();
+          await page.select('Ünal Bey 01');
+          const combobox = document.createElement('input');
+          combobox.setAttribute('role', 'combobox');
+          page.el.append(combobox);
+          combobox.focus();
+          combobox.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           await page.settle();
           expect(page.count()).toBeNull();
         });

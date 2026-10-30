@@ -866,7 +866,7 @@ export class RecordingsTable {
     if (!this.selectedItems().length) return;
     // The drawer closes first; this runs before it is gone from the address.
     if (this.drawerId() !== null) return;
-    if (event.target instanceof Element && event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
+    if (event.target instanceof Element && event.target.closest('input:not([type="checkbox"], [role="combobox"]), textarea, select, [contenteditable]')) return;
     // This runs before the menu's own handler closes it, so an open one is still in the page.
     if (hasOpenOverlay()) return;
     // Focus may be in the bar, which goes away with the selection.
