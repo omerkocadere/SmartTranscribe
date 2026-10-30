@@ -877,7 +877,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         // Back takes the drawer's entry off the address, which is what closes it.
         await router.navigateByUrl('/');
         await settle();
-        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
       });
 
       it('is a big drawer from the right, named after the recording, with a link to its own page', async () => {
@@ -930,7 +930,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         expect(drawer()!.getAttribute('aria-label')).toBe('Kayıt: Toplantı');
         expect(drawer()!.querySelector('.p-drawer-header')!.textContent).toContain('Toplantı');
         expect(drawer()!.querySelector('article')!.getAttribute('aria-busy')).toBeNull();
-        expect(document.body.querySelectorAll('app-recording-drawer').length).toBe(1);
+        expect(document.body.querySelectorAll('.p-drawer').length).toBe(1);
       });
 
       it('closes with a word, after the skeleton, when the list arrives without the recording', async () => {
@@ -946,7 +946,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
 
         expect(messages).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Kayıt bulunamadı.' }));
         expect(router.url).toBe('/');
-        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
       });
 
       it('stays closed, with the error in the page, when the list cannot be fetched', async () => {
@@ -955,7 +955,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         http.expectOne('/api/organizer').flush(CATALOG);
         await harness.fixture.whenStable();
 
-        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
         expect((harness.routeNativeElement as HTMLElement).textContent).toContain('Liste alınamadı');
         // Retrying is the table's business; the address keeps the drawer for when the list is back.
         expect(TestBed.inject(Router).url).toBe('/?kayit=2');
@@ -1015,7 +1015,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         await settle();
         expect(messages).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Kayıt bulunamadı.' }));
         expect(router.url).toBe('/');
-        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
         http.expectNone((r) => r.url.startsWith('/api/transcripts/'));
       });
 
@@ -1055,7 +1055,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
 
         await router.navigateByUrl('/');
         await settle();
-        expect(document.body.querySelector('app-recording-drawer')).toBeNull();
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
 
         const put = await vi.waitFor(() => http.expectOne('/api/transcripts/2/organization'));
         expect(put.request.body.note).toBe('Kapanırken giden not');
@@ -1079,7 +1079,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         await answerDrawer('2', 'Toplantı');
 
         escape();
-        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
         await settle();
 
         expect(count(el)).toBe('1 kayıt seçili');
@@ -1098,7 +1098,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         await settle();
 
         expect(drawer()!.querySelector('textarea[aria-label$="bloğunun metni"]')).toBeNull();
-        expect(document.body.querySelector('app-recording-drawer')).not.toBeNull();
+        expect(document.body.querySelector('.p-drawer')).not.toBeNull();
       });
 
       it('closes with Esc while focus is on the hidden input of a dropdown whose panel is closed (the tag picker after its panel went)', async () => {
@@ -1112,7 +1112,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
         combobox.dispatchEvent(escapeEvent());
         await settle();
 
-        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
       });
 
       it('lets Esc close an open dropdown over the drawer without closing the drawer', async () => {
@@ -1122,11 +1122,38 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
 
         escape();
         await settle();
-        expect(document.body.querySelector('app-recording-drawer')).not.toBeNull();
+        expect(document.body.querySelector('.p-drawer')).not.toBeNull();
 
         document.body.querySelector('.p-select-overlay')!.remove();
         escape();
-        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
+      });
+
+      describe('closing it by hand', () => {
+        // The dimmed mask is PrimeNG's: it goes into the body and comes out, with the scroll lock, when the mask's leave animation ends.
+        // A drawer that is taken off the page the moment it is closed never sees that end: the page then stayed covered and locked.
+        const closers: Record<string, () => void> = {
+          'its close button': () => document.body.querySelector<HTMLElement>('.p-drawer-close-button')!.click(),
+          'a click on the dimmed area': () => document.body.querySelector<HTMLElement>('.p-drawer-mask')!.click(),
+        };
+
+        for (const [name, close] of Object.entries(closers)) {
+          it(`leaves no mask and no scroll lock behind when it is closed with ${name}`, async () => {
+            const { settle } = await openTwo();
+            expect(document.body.querySelector('.p-drawer-mask')).not.toBeNull();
+            expect(document.body.classList).toContain('p-overflow-hidden');
+
+            close();
+            await settle();
+            // The drawer stays on the page until it has slid out; jsdom has no animation to wait for, so its end is told here.
+            expect(document.body.querySelector('app-recording-drawer')).not.toBeNull();
+            document.body.querySelector('.p-drawer-mask')?.dispatchEvent(new Event('animationend'));
+
+            await vi.waitFor(() => expect(document.body.querySelector('.p-drawer-mask')).toBeNull());
+            expect(document.body.classList).not.toContain('p-overflow-hidden');
+            expect(document.body.querySelector('.p-drawer')).toBeNull();
+          });
+        }
       });
 
       it('saves a block edit that is still waiting, and stops the audio, when it closes', async () => {
@@ -1165,7 +1192,7 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
 
         // Nothing is open over the drawer: Esc closes it, and the selection still stays.
         escape();
-        await vi.waitFor(() => expect(document.body.querySelector('app-recording-drawer')).toBeNull());
+        await vi.waitFor(() => expect(document.body.querySelector('.p-drawer')).toBeNull());
         expect(count(el)).toBe('1 kayıt seçili');
       });
     });

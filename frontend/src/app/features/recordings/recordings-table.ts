@@ -440,9 +440,9 @@ interface Row {
     <app-color-menu [current]="colorTarget()?.colorId ?? null" (pick)="pickColor($event)" />
 
     <!-- Created when it opens (?kayit=<id>), gone when it closes. It opens while the list is still on its way, with a skeleton for the recording. -->
-    @if (drawerShown(); as id) {
-      <app-recording-drawer [id]="id" [item]="drawerItem()" (closed)="closeDrawer()" />
-    }
+    <!-- Always on the page, like PrimeNG's own drawer example: taking it off when it closes leaves its mask over the page. -->
+    <app-recording-drawer [id]="drawerShown()" [item]="drawerItem()" (closed)="closeDrawer()" />
+
 
     <app-manage-dialog [visible]="managing()" (visibleChange)="setManaging($event)" (closed)="manageClosed()" />
   `,
