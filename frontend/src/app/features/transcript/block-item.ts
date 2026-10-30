@@ -23,7 +23,9 @@ export interface SpeakerOption {
     '[attr.data-block-id]': 'block().id',
   },
   template: `
-    <div class="grid grid-cols-[5.5rem_1fr] gap-x-4">
+    <!-- Time | speaker | text. Wide: three columns, so every text starts at the same place whatever the speaker's name is and
+         a long text wraps inside its own column. Narrow: the speaker above the text. -->
+    <div class="grid grid-cols-[5.5rem_1fr] gap-x-4 sm:grid-cols-[5.5rem_10.5rem_1fr] sm:items-baseline">
       <p-button
         class="h-fit"
         [label]="clock()"
@@ -34,10 +36,10 @@ export interface SpeakerOption {
         [pt]="{ root: { class: 'p-0 font-mono text-sm' } }"
         (onClick)="seek.emit(block().startMs)"
       />
-      <div class="min-w-0">
+      <div class="min-w-0 sm:contents">
         @if (editable()) {
           <p-select
-            class="mb-0.5 -ml-1 text-sm font-semibold tracking-wide uppercase"
+            class="mb-0.5 -ml-1 min-w-0 text-sm font-semibold tracking-wide uppercase"
             [style]="{ '--p-select-color': color(), '--p-select-border-color': 'transparent', '--p-select-background': 'transparent', '--p-select-shadow': 'none' }"
             [options]="speakers()"
             optionLabel="name"
@@ -52,7 +54,7 @@ export interface SpeakerOption {
 
         @if (editable()) {
           <!-- Click or Enter on the text opens the editor (PrimeNG's own key handling); confirm and cancel close it from here. -->
-          <p-inplace #inplace [pt]="displayPt()" (onActivate)="startEdit()">
+          <p-inplace #inplace class="block min-w-0" [pt]="displayPt()" (onActivate)="startEdit()">
             <ng-template #display>
               <p #text class="m-0 rounded leading-relaxed whitespace-pre-wrap text-surface-100">{{ block().text }}</p>
             </ng-template>
@@ -83,7 +85,7 @@ export interface SpeakerOption {
             </ng-template>
           </p-inplace>
         } @else {
-          <p class="m-0 leading-relaxed whitespace-pre-wrap text-surface-100">{{ block().text }}</p>
+          <p class="m-0 min-w-0 leading-relaxed whitespace-pre-wrap text-surface-100">{{ block().text }}</p>
         }
       </div>
     </div>
@@ -107,9 +109,12 @@ export class BlockItem {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
-  /** The display element is PrimeNG's own button-role div; it carries the name that tells what it does. */
+  /**
+   * The display element is PrimeNG's own button-role div; it carries the name that tells what it does. It is a block (PrimeNG's
+   * is inline-block, whose baseline is its last line: a long text would hang above the speaker beside it).
+   */
   protected readonly displayPt = computed(() => ({
-    display: { 'aria-label': 'Metni düzenle: ' + this.block().text, class: 'cursor-text rounded hover:bg-surface-800/40' },
+    display: { 'aria-label': 'Metni düzenle: ' + this.block().text, class: 'block! w-fit max-w-full cursor-text rounded hover:bg-surface-800/40' },
   }));
 
   protected clock(): string {

@@ -37,6 +37,21 @@ describe('BlockItem editing', () => {
 
   afterEach(() => document.body.replaceChildren());
 
+  it('lays time, speaker and text out in three columns from the sm width up, so every text starts in the same place', async () => {
+    const { el } = await render();
+    const grid = el.querySelector('div.grid')!;
+    expect(grid.classList).toContain('sm:grid-cols-[5.5rem_10.5rem_1fr]');
+    // On one baseline: the speaker's box is taller than a line of text.
+    expect(grid.classList).toContain('sm:items-baseline');
+    // The speaker and the text are the grid's own cells from sm up (the wrapper around them steps aside); below it they stack.
+    expect(el.querySelector('p-select')!.parentElement!.classList).toContain('sm:contents');
+  });
+
+  it('shows the text as a block: an inline-block would hang a long text above the speaker beside it', async () => {
+    const { el } = await render();
+    expect(el.querySelector('.p-inplace-display')!.classList).toContain('block!');
+  });
+
   it('shows confirm and cancel buttons only while editing', async () => {
     const { el, startEdit, button } = await render();
     expect(button('Değişikliği onayla')).toBeNull();
