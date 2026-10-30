@@ -458,6 +458,30 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
       expect(el.querySelector('thead')!.classList).toContain('text-sm');
     });
 
+    it('keeps its columns where they are: a fixed layout with a width on every header cell but the name', async () => {
+      const { el } = await open('/');
+      // The widths come from the header cells, not from what the rows hold, so a filter, a search or a page does not move a column.
+      expect(el.querySelector<HTMLElement>('p-table table')!.style.tableLayout).toBe('fixed');
+      const widths = Array.from(el.querySelectorAll<HTMLElement>('thead th')).map((th) => Array.from(th.classList).find((c) => /^(xl:)?w-/.test(c)) ?? null);
+      expect(widths).toEqual(['w-10', 'w-36', null, 'w-32', 'w-40', 'w-24', 'w-12', 'w-32', 'w-20']);
+    });
+
+    it('shows the duration from the xl width up only, so the row fits a tablet without a scroll of its own', async () => {
+      const { el } = await open('/');
+      const header = Array.from(el.querySelectorAll<HTMLElement>('thead th')).find((th) => th.textContent!.trim() === 'Süre')!;
+      expect(header.classList).toContain('hidden');
+      expect(header.classList).toContain('xl:table-cell');
+      expect(el.querySelector('tbody tr td[class~="xl:table-cell"]')!.classList).toContain('hidden');
+    });
+
+    it('cuts a long tag name inside its column instead of pushing it over the next one', async () => {
+      const catalog = { ...CATALOG, tags: [{ id: 'uzun', name: 'Çok uzun bir etiket adı burada yazılı' }] };
+      const { rows } = await open('/', [summary('ready', { id: '9', tagIds: ['uzun'] })], catalog);
+      const tag = rows()[0].querySelector('p-tag[data-tag]')!;
+      expect(tag.classList).toContain('max-w-full');
+      expect(tag.querySelector('.p-tag-label')!.classList).toContain('truncate');
+    });
+
     it('writes a picked color to the URL and narrows the list', async () => {
       const { router, rowNames, pick, funnel } = await open('/');
 
@@ -616,6 +640,26 @@ describe('RecordingsTable', { timeout: 30_000 }, () => {
 
         expect(router.url).toBe('/?sayfa=2');
         expect(rowNames()).toEqual(['Kayıt 26', 'Kayıt 27', 'Kayıt 28', 'Kayıt 29', 'Kayıt 30']);
+      });
+
+      it('brings the table back into view from its first row when the paginator, under the rows, changes the page', async () => {
+        const { el, settle } = await open('/', MANY);
+        const table = el.querySelector<HTMLElement>('p-table')!;
+        const scrollIntoView = vi.fn();
+        table.scrollIntoView = scrollIntoView;
+        // The window is scrolled past the table's top, as it is after a click on the paginator at the bottom of 25 rows.
+        const top = vi.spyOn(table, 'getBoundingClientRect').mockReturnValue({ top: -400 } as DOMRect);
+
+        el.querySelector<HTMLButtonElement>('.p-paginator-next')!.click();
+        await settle();
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+
+        // Nothing to do when the table's top is in view anyway.
+        scrollIntoView.mockClear();
+        top.mockReturnValue({ top: 20 } as DOMRect);
+        el.querySelector<HTMLButtonElement>('.p-paginator-prev')!.click();
+        await settle();
+        expect(scrollIntoView).not.toHaveBeenCalled();
       });
 
       it('opens the page in the URL', async () => {

@@ -147,7 +147,8 @@ interface Row {
         currentPageReportTemplate="{first}–{last} / {totalRecords}"
         size="small"
         [rowHover]="true"
-        [tableStyle]="{ 'min-width': compact() ? '42rem' : '48rem' }"
+        class="scroll-mt-4"
+        [tableStyle]="tableStyle"
         [pt]="tablePt()"
         (onSort)="onSort($event)"
         (onPage)="onPage($event)"
@@ -165,7 +166,7 @@ interface Row {
                 (onChange)="toggleAll()"
               />
             </th>
-            <th>
+            <th class="w-36">
               <span class="flex items-center gap-1">
                 Renk
                 <p-column-filter
@@ -213,7 +214,7 @@ interface Row {
             <th pSortableColumn="name">
               <span class="flex items-center gap-2">Ad <p-sort-icon field="name" /></span>
             </th>
-            <th>
+            <th class="w-32 xl:w-48">
               <span class="flex items-center gap-1">
                 Etiketler
                 <p-column-filter
@@ -258,15 +259,15 @@ interface Row {
                 </p-column-filter>
               </span>
             </th>
-            <th pSortableColumn="createdAt">
+            <th pSortableColumn="createdAt" class="w-40">
               <span class="flex items-center gap-2">Tarih <p-sort-icon field="createdAt" /></span>
             </th>
             @if (!compact()) {
-              <th>Süre</th>
+              <th class="hidden w-24 xl:table-cell">Süre</th>
             }
-            <th>Not</th>
-            <th>Durum</th>
-            <th><span class="sr-only">İşlemler</span></th>
+            <th class="w-12">Not</th>
+            <th class="w-32">Durum</th>
+            <th class="w-20"><span class="sr-only">İşlemler</span></th>
           </tr>
         </ng-template>
 
@@ -302,14 +303,14 @@ interface Row {
               >
                 @if (row.color; as c) {
                   <span class="size-2 shrink-0 rounded-full" [style.background]="c.hex" aria-hidden="true"></span>
-                  <span data-color-name class="max-w-28 truncate" [style.color]="c.hex">{{ c.name }}</span>
+                  <span data-color-name class="max-w-24 truncate" [style.color]="c.hex">{{ c.name }}</span>
                 } @else {
                   <span class="text-surface-400" aria-hidden="true">—</span>
                 }
               </p-button>
             </td>
             <!-- Plain text: the row is what opens the recording. The hidden hint tells keyboard and screen reader users how. -->
-            <td class="max-w-72">
+            <td>
               <span data-name class="block truncate font-medium text-surface-0">{{ row.item.name }}</span>
               <span class="sr-only"> — açmak için Enter</span>
             </td>
@@ -317,14 +318,14 @@ interface Row {
               @if (row.tags.length) {
                 <span class="flex flex-wrap gap-1">
                   @for (tag of row.tags; track tag.id) {
-                    <p-tag data-tag severity="secondary" [value]="tag.name"><span aria-hidden="true">#</span></p-tag>
+                    <p-tag data-tag severity="secondary" [value]="tag.name" [pt]="tagPt"><span aria-hidden="true">#</span></p-tag>
                   }
                 </span>
               }
             </td>
             <td class="font-mono text-sm whitespace-nowrap text-surface-300">{{ row.date }}</td>
             @if (!compact()) {
-              <td class="font-mono text-sm text-surface-300">{{ row.duration ?? '—' }}</td>
+              <td class="hidden font-mono text-sm text-surface-300 xl:table-cell">{{ row.duration ?? '—' }}</td>
             }
             <td>
               @if (row.item.note) {
@@ -393,11 +394,11 @@ interface Row {
             <tr data-skeleton-row aria-hidden="true" class="h-9">
               <td><p-skeleton width="1.25rem" height="1.25rem" borderRadius="0.25rem" [animation]="animation()" /></td>
               <td><p-skeleton width="5rem" height="1rem" [animation]="animation()" /></td>
-              <td class="max-w-72"><p-skeleton [width]="row.name" height="1rem" [animation]="animation()" /></td>
+              <td><p-skeleton [width]="row.name" height="1rem" [animation]="animation()" /></td>
               <td><p-skeleton [width]="row.tags" height="1.25rem" borderRadius="1rem" [animation]="animation()" /></td>
               <td><p-skeleton width="8rem" height="1rem" [animation]="animation()" /></td>
               @if (!compact()) {
-                <td><p-skeleton width="3rem" height="1rem" [animation]="animation()" /></td>
+                <td class="hidden xl:table-cell"><p-skeleton width="3rem" height="1rem" [animation]="animation()" /></td>
               }
               <td><p-skeleton width="1.25rem" height="1.25rem" [animation]="animation()" /></td>
               <td><p-skeleton width="5rem" height="1.5rem" borderRadius="1rem" [animation]="animation()" /></td>
@@ -585,6 +586,13 @@ export class RecordingsTable {
   protected readonly tagFilterPt = computed(() => this.filterPt('Etiket', this.tagFilter().length));
   /** PrimeNG's button has no input for it: these open a popover or a dialog. */
   protected readonly dialogButtonPt = { root: { 'aria-haspopup': 'dialog' } };
+  /**
+   * Fixed column widths (set on the header cells): the columns keep their places while a filter, a search or a page changes what
+   * the rows hold, and a long name is cut with "…" instead of widening its column. Below this width the table scrolls on its own.
+   */
+  protected readonly tableStyle = { 'table-layout': 'fixed', 'min-width': '52rem' };
+  /** A long tag name is cut inside its column, not pushed over the next one. */
+  protected readonly tagPt = { root: { class: 'max-w-full' }, label: { class: 'truncate' } };
   /** PrimeNG draws the dash itself; the input's own `indeterminate` is what tells assistive technology it is "mixed". */
   protected readonly selectAllPt = computed(() => ({ input: { indeterminate: this.allState() === 'some' } }));
 
@@ -709,6 +717,9 @@ export class RecordingsTable {
   protected onPage(event: TablePageEvent): void {
     const rows = event.rows;
     this.navigate(this.query(), { page: Math.floor(event.first / rows) + 1, rows });
+    // The paginator is under the rows: after its click the new page should start at its first row, not at its last.
+    const table = this.table()?.el.nativeElement as HTMLElement | undefined;
+    if (table && table.getBoundingClientRect().top < 0) table.scrollIntoView({ block: 'start' });
   }
 
   private navigate(query: ListQuery, page: ListPage): void {
