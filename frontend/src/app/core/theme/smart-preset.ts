@@ -12,6 +12,8 @@ export const SmartPreset = definePreset(Aura, {
     // Aura's small fields and buttons (size="small") have 0.75rem text; the smallest text in the app is text-sm (0.875rem).
     // They keep their smaller padding.
     formField: { sm: { fontSize: '0.875rem' } },
+    // Aura's focus ring is 1px: too thin to find on a dark page when tabbing through a table. 2px, as the rows' own outline.
+    focusRing: { width: '2px' },
     primary: {
       50: '{orange.50}',
       100: '{orange.100}',
@@ -53,7 +55,12 @@ export const SmartPreset = definePreset(Aura, {
   },
   components: {
     // No text in the app is smaller than text-sm (0.875rem); Aura's tags (status, "#" tags) are 0.75rem.
-    tag: { root: { fontSize: '0.875rem' } },
+    // The plain (secondary) tag is one step lighter than Aura's: its fill used to be the hovered row's color (surface-800), so on
+    // a hovered row the "# tag" lost its box.
+    tag: {
+      root: { fontSize: '0.875rem' },
+      colorScheme: { dark: { secondary: { background: '{surface.700}', color: '{surface.100}' } } },
+    },
     // The label of a chip (the tags picked in the organize card) and of a small message (the single-speaker warning) are 0.75rem in Aura.
     chip: { label: { fontSize: '0.875rem' } },
     message: { text: { sm: { fontSize: '0.875rem' } } },

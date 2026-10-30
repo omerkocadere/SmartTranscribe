@@ -38,6 +38,26 @@ describe('SmartPreset', () => {
     expect(rem(semantic.formField.sm.fontSize)).toBeGreaterThanOrEqual(0.875);
   });
 
+  it('draws the plain tag lighter than a hovered table row, so its box does not vanish on hover', () => {
+    const preset = SmartPreset as unknown as {
+      components: { tag: { colorScheme: { dark: { secondary: { background: string; color: string } } } } };
+    };
+    const stone = (Aura as unknown as { primitive: { stone: Record<number, string> } }).primitive.stone;
+    const tag = preset.components.tag.colorScheme.dark.secondary;
+    // Aura's hovered row (content.hoverBackground) is surface-800 in the dark scheme (stone-800 here); the tag used to be exactly that.
+    const rowHover = (Aura as unknown as { semantic: { content: { hoverBackground: string } } }).semantic.content.hoverBackground;
+    expect(rowHover).toContain('{surface.800}');
+    expect(rowHover).not.toContain('{surface.700}');
+    expect(tag.background).toBe('{surface.700}');
+    expect(contrast(stone[100], stone[700])).toBeGreaterThanOrEqual(4.5);
+    expect(tag.color).toBe('{surface.100}');
+  });
+
+  it('draws the focus ring 2px wide, as the table rows do', () => {
+    const semantic = (SmartPreset as unknown as { semantic: { focusRing: { width: string } } }).semantic;
+    expect(semantic.focusRing.width).toBe('2px');
+  });
+
   it('gives the tooltip room for a paragraph', () => {
     expect(rem(components['tooltip'].root['maxWidth'])).toBeGreaterThanOrEqual(28);
   });
