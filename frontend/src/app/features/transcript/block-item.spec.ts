@@ -52,6 +52,17 @@ describe('BlockItem editing', () => {
     expect(el.querySelector('.p-inplace-display')!.classList).toContain('block!');
   });
 
+  it('types in the size the text is read in, so the words do not shrink when the editor opens', async () => {
+    const { el, startEdit } = await render();
+    const read = el.querySelector('p')!;
+    expect(read.classList).not.toContain('text-sm');
+    const textarea = await startEdit('Yeni');
+    // The same text size and line height as the paragraph it replaces; the important variants beat PrimeNG's own 14 px field.
+    expect(textarea.classList).toContain('text-base!');
+    expect(textarea.classList).toContain('leading-relaxed!');
+    expect(read.classList).toContain('leading-relaxed');
+  });
+
   it('shows confirm and cancel buttons only while editing', async () => {
     const { el, startEdit, button } = await render();
     expect(button('Değişikliği onayla')).toBeNull();

@@ -63,6 +63,7 @@ export interface SpeakerOption {
                 <textarea
                   #editor
                   pTextarea
+                  class="text-base! leading-relaxed!"
                   rows="1"
                   [autoResize]="true"
                   [fluid]="true"
