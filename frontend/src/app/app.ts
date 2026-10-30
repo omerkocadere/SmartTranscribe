@@ -77,7 +77,8 @@ const PROGRESS_DELAY_MS = 150;
 export class App {
   private readonly api = inject(TranscriptsApi);
   protected readonly health = rxResource({ stream: () => this.api.health() });
-  protected readonly confirmPt = { host: { role: null } };
+  // The dialog's close (x) button is icon-only and PrimeNG's confirm dialog gives it no name (axe: button-name): it is named here.
+  protected readonly confirmPt = { host: { role: null }, pcCloseButton: { root: { 'aria-label': 'Kapat' } } };
 
   /** A page change has been on its way for longer than `PROGRESS_DELAY_MS`: from its start to its end, cancel or failure. */
   protected readonly navigating = signal(false);

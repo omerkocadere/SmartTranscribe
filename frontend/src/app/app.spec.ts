@@ -85,6 +85,22 @@ describe('App', () => {
     expect(el.querySelector('p-confirmdialog')).not.toBeNull();
     expect(el.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
   });
+  it('names the close button of an open confirm dialog (an icon-only button has no text of its own)', async () => {
+    const fixture = TestBed.createComponent(App);
+    TestBed.tick();
+    TestBed.inject(HttpTestingController).expectOne('/api/health').flush({ azureConfigured: true, ffmpegAvailable: true });
+    await fixture.whenStable();
+
+    TestBed.inject(ConfirmationService).confirm({ header: 'Silinsin mi?', message: 'Emin misin?' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const close = document.body.querySelector('.p-confirmdialog .p-dialog-close-button');
+    expect(close).not.toBeNull();
+    expect(close!.getAttribute('aria-label')).toBe('Kapat');
+    document.body.replaceChildren();
+  });
+
   describe('the progress bar of a page change', () => {
     const bar = (fixture: { nativeElement: HTMLElement }) => fixture.nativeElement.querySelector('p-progressbar');
 
