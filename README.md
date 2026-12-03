@@ -1,6 +1,6 @@
 # SmartTranscribe
 
-> A full-stack web app that turns long Turkish phone-call and meeting recordings into **timestamped, speaker-labelled transcripts**. Built with **.NET 10** and **Angular 22**.
+> A full-stack web app that turns long phone-call and meeting recordings into **timestamped, speaker-labelled transcripts**. Built with **.NET 10** and **Angular 22**.
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
 ![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
@@ -8,6 +8,10 @@
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?logo=tailwindcss&logoColor=white)
 
 Recordings of up to two hours go in; a clean `[00:03:12] Speaker: …` transcript comes out. Transcription is done by Microsoft's MAI-Transcribe-2 model (Azure Speech). Everything else, including audio processing, storage and the UI, runs on your own machine, so recordings never go anywhere except Azure.
+
+![Transcript view with audio player, speaker labels and editing panel](docs/screenshots/transcript.jpg)
+
+![Recordings list with colors, tags, notes, filters and bulk selection](docs/screenshots/recordings.jpg)
 
 ## Features
 
@@ -52,7 +56,7 @@ Jobs move through `Queued → Converting → Transcribing → Ready / Failed`. T
 
 **Frontend**
 - **Modern Angular.** Standalone components, signals for state, lazy-loaded routes, a custom dark PrimeNG preset on top of Tailwind 4.
-- **Details that matter.** Debounced autosave, upload progress (XHR instead of fetch), Turkish-aware search and sorting (`İ/ı`), reduced-motion support and focus management.
+- **Details that matter.** Debounced autosave, upload progress (XHR instead of fetch), locale-aware search and sorting, reduced-motion support and focus management.
 - **Accessible by design.** Keyboard and screen-reader friendly, audited with axe against WCAG AA.
 
 **Quality**
@@ -96,7 +100,7 @@ docs/                              Design specs and implementation plans
 ## Notes
 
 - MAI-Transcribe-2 is in **preview**, so Microsoft gives no guarantees. At the time of writing it costs $0.10 per audio hour.
-- The interface is in Turkish, the language of the recordings this app was built for.
+- The UI text is currently Turkish only. The transcription language is a single `locales` setting in [`TranscriptionDefinition.cs`](backend/src/SmartTranscribe.Api/Azure/TranscriptionDefinition.cs).
 
 ---
 
