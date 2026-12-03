@@ -1,80 +1,103 @@
 # SmartTranscribe
 
-Türkçe ses kayıtlarını (telefon görüşmeleri, toplantılar) **saat damgalı** ve **konuşmacı ayrımlı** Türkçe metne döker.
-Döküm işini Microsoft'un **MAI-Transcribe-2** modeli (Azure Speech) yapar; uygulama sadece senin bilgisayarında çalışır.
+> A full-stack web app that turns long Turkish phone-call and meeting recordings into **timestamped, speaker-labelled transcripts**. Built with **.NET 10** and **Angular 22**.
 
-- Kaydı sürükle-bırak; m4a, mp3, wav, aac, ogg, opus, amr, 3gp, flac, mp4, webm (en fazla 1 GB, 2 saati aşan kayıtlar otomatik bölünür).
-- `[00:03:12] Ünal Bey: …` biçiminde metin; zamana tıklayınca kayıt oradan çalar.
-- Konuşmacılara isim ver, metni düzelt, bir bloğu başka konuşmacıya ata — hepsi otomatik kaydedilir.
-- TXT, SRT (altyazı) ve Word olarak indir.
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?logo=tailwindcss&logoColor=white)
 
-## Gereksinimler
+Recordings of up to two hours go in; a clean `[00:03:12] Speaker: …` transcript comes out. Transcription is done by Microsoft's MAI-Transcribe-2 model (Azure Speech). Everything else, including audio processing, storage and the UI, runs on your own machine, so recordings never go anywhere except Azure.
 
-- Windows, [.NET 10 SDK](https://dotnet.microsoft.com/download), [Node.js](https://nodejs.org) 22+
-- ffmpeg: `winget install Gyan.FFmpeg`
-- Azure Speech anahtarı (aşağıda)
+## Features
 
-## Azure kurulumu
+- **Drag-and-drop upload** for m4a, mp3, wav, aac, ogg, opus, amr, 3gp, flac, mp4 and webm (up to 1 GB). Recordings over two hours are split and merged automatically.
+- **Interactive transcript:** click a timestamp to play the audio from there; the current block is highlighted while it plays.
+- **Edit in place:** fix the text, rename speakers, move a block to another speaker. Changes autosave.
+- **Organize:** colors (priority or status), tags and notes, with filtering, search, sorting, bulk actions and undo.
+- **Export** to TXT, SRT (subtitles) and Word (DOCX).
+- **Cost estimate** for each recording, and an offline *fake mode* so you can try the whole app without an Azure account.
 
-1. https://azure.microsoft.com/free adresinden ücretsiz bir Azure hesabı aç.
-2. Speech kaynağı oluştur: https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices
-   - **Region:** North Europe (MAI-Transcribe sadece birkaç bölgede var)
-   - **Pricing tier:** Free F0 çalışıyor (25.10.2026'da denendi); sorun çıkarsa Standard S0'a yükselt.
-3. Kaynağı aç → **Keys and Endpoint** → **KEY 1**'i kopyala.
-4. `backend/src/SmartTranscribe.Api/.env.example` dosyasını aynı klasöre `.env` adıyla kopyala ve anahtarı yaz:
+## Tech stack
 
-   ```
-   Azure__Speech__Endpoint=https://northeurope.api.cognitive.microsoft.com
-   Azure__Speech__Key=<KEY 1>
-   ```
+| Layer | Technology |
+| --- | --- |
+| Backend | .NET 10, ASP.NET Core Minimal API, `BackgroundService` + `Channel<T>`, `DocumentFormat.OpenXml`, ffmpeg |
+| Frontend | Angular 22 (standalone components, signals, lazy routes), PrimeNG 22, Tailwind CSS 4, TypeScript, RxJS |
+| Testing | xUnit v3 + `WebApplicationFactory` (backend), Vitest + jsdom (frontend) |
+| External | Azure Speech, MAI-Transcribe-2 |
 
-## PrimeNG lisansı
+## Architecture
 
-PrimeNG 22 lisans anahtarı ister. `frontend/src/environments/license.local.example.ts` dosyasını
-`license.local.ts` olarak kopyalayıp anahtarı yaz. (`SmartTranscibe.ps1` dosya yoksa kopyalar.)
-
-## Çalıştırma
-
-PowerShell 7 ve Windows Terminal gerekir.
-
-```powershell
-pwsh ./SmartTranscibe.ps1                # menü
-pwsh ./SmartTranscibe.ps1 -Mode Azure    # menüsüz: gerçek Azure ile
-pwsh ./SmartTranscibe.ps1 -Mode Fake     # menüsüz: Azure'a gitmeden, sahte dökümle dene
+```mermaid
+flowchart LR
+    UI["Angular SPA<br/>PrimeNG · Tailwind"] -- "REST /api" --> API[".NET Minimal API"]
+    API -- "enqueue job" --> Q["Channel queue"]
+    Q --> W["BackgroundService worker"]
+    W -- "ffprobe / ffmpeg" --> A["Normalize + chunk audio"]
+    W -- "HTTPS" --> AZ["Azure Speech<br/>MAI-Transcribe-2"]
+    W --> FS[("JSON file store")]
+    API --> FS
 ```
 
-Menüde **1** gerçek Azure ile, **2** sahte dökümle açar, **3** açık kalan backend/arayüzü bulup kapatır.
-Backend ve arayüz ayrı sekmelerde açılır; hazır olunca tarayıcıda http://localhost:4310 açılır.
-Menüde **S** durumu gösterir, **K** açılan sekmeleri kapatır.
+Jobs move through `Queued → Converting → Transcribing → Ready / Failed`. The UI polls for status, so no SignalR or SSE is needed.
 
-## Maliyet
+## Engineering highlights
 
-MAI-Transcribe-2 2026 sonuna kadar **saat başına 0.10 USD** (2 saatlik kayıt ≈ 20 cent). Her dökümde tahmini maliyet görünür;
-fiyat `backend/src/SmartTranscribe.Api/appsettings.json` → `Transcription:PricePerAudioHourUsd`.
+**Backend**
+- **Resilient pipeline.** Azure errors are classified as diarization, transient or permanent. Transient ones retry with exponential backoff. Speaker-separation failures never fail silently: the UI offers *retry in 30-minute chunks* or *retry without speaker separation*.
+- **Long audio.** Every upload is normalized to 16 kHz mono FLAC (MP3 fallback above Azure's size limit). A `ChunkPlanner` splits recordings over the two-hour limit and merges the results with shifted timestamps.
+- **Crash-safe jobs.** Interrupted jobs are re-queued on startup. Files are written to a temp file and renamed, with retries for Windows file locks, so no database is needed.
+- **Clean seams.** Options pattern and DI throughout, with the transcription provider behind an `ITranscriptionClient` interface (real Azure client or a fake one).
 
-## Gizlilik
+**Frontend**
+- **Modern Angular.** Standalone components, signals for state, lazy-loaded routes, a custom dark PrimeNG preset on top of Tailwind 4.
+- **Details that matter.** Debounced autosave, upload progress (XHR instead of fetch), Turkish-aware search and sorting (`İ/ı`), reduced-motion support and focus management.
+- **Accessible by design.** Keyboard and screen-reader friendly, audited with axe against WCAG AA.
 
-- Kayıtlar sadece Azure'a (North Europe) gönderilir; başka hiçbir yere gitmez.
-- Dönüştürülmüş ses, Azure cevabı ve döküm `data/` klasöründe durur. `data/`, `.env`, lisans dosyası ve ses dosyaları git'e girmez.
+**Quality**
+- 120+ backend tests (unit and HTTP integration tests with a fake `HttpMessageHandler`) and 500+ frontend specs.
+- Secrets and personal data stay out of git by design: `.env`, license files, audio and the `data/` folder are ignored.
+- Conventional commits, with design specs and implementation plans kept in [`docs/`](docs).
 
-## Bilinen sınırlar
+## Getting started
 
-- MAI-Transcribe-2 şu an **preview**; Microsoft garanti vermiyor.
-- Kişi ayrımı bazı uzun kayıtlarda hata verebiliyor. O zaman ekranda **"30 dakikalık parçalarla tekrar dene"** ve
-  **"Kişi ayrımı olmadan tekrar dene"** butonları çıkar. Parçalı dökümde konuşmacılar `P1-Konuşmacı 1`, `P2-Konuşmacı 1`
-  diye ayrı görünür; aynı kişiye aynı ismi verince tek kişi gibi görünürler.
-- Uzun kayıtlarda bu sorun sık çıkarsa `appsettings.json` → `Transcription:DiarizationChunkMinutes` değerini `30` yap;
-  30 dakikadan uzun kayıtlar baştan parçalanarak gönderilir.
-
-## Geliştirme
+**Requirements:** Windows, PowerShell 7, [.NET 10 SDK](https://dotnet.microsoft.com/download), [Node.js](https://nodejs.org) 22+, and ffmpeg (`winget install Gyan.FFmpeg`).
 
 ```powershell
-dotnet test --solution backend/SmartTranscribe.slnx      # backend testleri
-npm test --prefix frontend -- --watch=false              # arayüz testleri
+# Try it without Azure: returns a canned two-speaker transcript, costs nothing
+pwsh ./SmartTranscibe.ps1 -Mode Fake
 
-# Gerçek Azure'a karşı canlı test (küçük bir ücret çıkarır)
-$env:SMARTTRANSCRIBE_LIVE_AUDIO = "C:\yol\kayit.m4a"
-dotnet test --project backend/tests/SmartTranscribe.Api.Tests --filter-class "*LiveAzureTests" --output Detailed
+# Real transcription
+#   1. Copy backend/src/SmartTranscribe.Api/.env.example to .env and add your Azure Speech key
+#      (create a Speech resource in a region that supports MAI-Transcribe, e.g. North Europe)
+#   2. Copy frontend/src/environments/license.local.example.ts to license.local.ts
+#      (PrimeNG 22 asks for a license key; the launcher creates the file if it is missing)
+pwsh ./SmartTranscibe.ps1 -Mode Azure
 ```
 
-Tasarım: `docs/superpowers/specs/2026-10-25-smarttranscribe-design.md` · Plan: `docs/superpowers/plans/2026-10-25-smarttranscribe.md`
+The launcher starts the API on `localhost:5080` and the UI on `localhost:4310`. Run it without `-Mode` for an interactive menu.
+
+```powershell
+dotnet test --solution backend/SmartTranscribe.slnx      # backend tests
+npm test --prefix frontend -- --watch=false              # frontend tests
+```
+
+## Project structure
+
+```
+backend/src/SmartTranscribe.Api    Minimal API: Transcripts, Organizer, Jobs, Azure, Audio, Export
+backend/tests/                     xUnit tests
+frontend/src/app/core              API clients, theme, i18n, shared helpers
+frontend/src/app/features          home · recordings · transcript · organizer
+docs/                              Design specs and implementation plans
+```
+
+## Notes
+
+- MAI-Transcribe-2 is in **preview**, so Microsoft gives no guarantees. At the time of writing it costs $0.10 per audio hour.
+- The interface is in Turkish, the language of the recordings this app was built for.
+
+---
+
+Built by [Omer Kocadere](https://github.com/omerkocadere).
