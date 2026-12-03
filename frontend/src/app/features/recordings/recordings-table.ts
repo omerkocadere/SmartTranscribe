@@ -184,7 +184,7 @@ interface Row {
                   </ng-template>
                   <ng-template #filter>
                     <p-listbox
-                      class="block w-60 max-w-full"
+                      class="block w-60 max-w-full rounded-none! border-0! bg-transparent!"
                       ariaLabel="Renk"
                       optionLabel="label"
                       optionValue="value"
@@ -232,7 +232,7 @@ interface Row {
                   </ng-template>
                   <ng-template #filter>
                     <p-listbox
-                      class="block w-64 max-w-full"
+                      class="block w-64 max-w-full rounded-none! border-0! bg-transparent!"
                       ariaLabel="Etiket"
                       optionLabel="label"
                       optionValue="value"
@@ -1071,7 +1071,8 @@ export class RecordingsTable {
     const name = picked ? `${column} filtresi, ${picked} seçili` : `${column} filtresi`;
     return {
       pcColumnFilterButton: { root: { 'aria-label': name } },
-      filterOverlay: { 'aria-label': `${column} filtresi` },
+      // The menu is one card: the list inside it draws no border or background of its own, and the list's own 4 px is the only padding.
+      filterOverlay: { 'aria-label': `${column} filtresi`, class: 'p-0!' },
       // Both of its buttons (clear, apply) are off, which leaves the bar empty but padded: a blank strip under the last option.
       filterButtonBar: { class: 'hidden!' },
       // The rule is a column with a gap, and its second item (the remove-rule button, off here) is empty: the gap is the strip below the last option.
