@@ -9,6 +9,8 @@
 
 Recordings of up to two hours go in; a clean `[00:03:12] Speaker: …` transcript comes out. Transcription is done by Microsoft's MAI-Transcribe-2 model (Azure Speech). Everything else, including audio processing, storage and the UI, runs on your own machine, so recordings never go anywhere except Azure.
 
+![Home page with drag-and-drop upload and transcription settings](docs/screenshots/home.jpg)
+
 ![Transcript view with audio player, speaker labels and editing panel](docs/screenshots/transcript.jpg)
 
 ![Recordings list with colors, tags, notes, filters and bulk selection](docs/screenshots/recordings.jpg)
