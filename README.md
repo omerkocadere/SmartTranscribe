@@ -15,6 +15,7 @@ Recordings of up to two hours go in; a clean `[00:03:12] Speaker: …` transcrip
 
 ## Features
 
+- **Multilingual:** transcribes the languages MAI-Transcribe-2 supports, with no language setting needed (tested with English and Turkish).
 - **Drag-and-drop upload** for m4a, mp3, wav, aac, ogg, opus, amr, 3gp, flac, mp4 and webm (up to 1 GB). Recordings over two hours are split and merged automatically.
 - **Interactive transcript:** click a timestamp to play the audio from there; the current block is highlighted while it plays.
 - **Edit in place:** fix the text, rename speakers, move a block to another speaker. Changes autosave.
@@ -100,7 +101,7 @@ docs/                              Design specs and implementation plans
 ## Notes
 
 - MAI-Transcribe-2 is in **preview**, so Microsoft gives no guarantees. At the time of writing it costs $0.10 per audio hour.
-- The UI text is currently Turkish only. The transcription language is a single `locales` setting in [`TranscriptionDefinition.cs`](backend/src/SmartTranscribe.Api/Azure/TranscriptionDefinition.cs).
+- The interface text is currently in Turkish.
 
 ---
 
